@@ -1,0 +1,260 @@
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.core.pagination import APIResponse
+from app.modules.auth.dependencies import get_current_user, get_optional_user
+from app.modules.auth.models import User
+from app.modules.listings.service import ListingService
+from app.modules.listings.schemas import (
+    ListingCreateRequest,
+    ListingUpdateRequest,
+    ListingResponse,
+    ListingImageResponse,
+)
+
+router = APIRouter(prefix="/listings", tags=["Listings"])
+
+
+@router.get(
+    "",
+    summary="List active listings",
+    description="Get paginated list of active listings with filters.",
+)
+async def list_listings(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    category_id: Optional[int] = Query(None),
+    min_price: Optional[float] = Query(None, ge=0),
+    max_price: Optional[float] = Query(None, ge=0),
+    condition: Optional[str] = Query(None, pattern=r"^(new|used|excellent)$"),
+    region: Optional[str] = Query(None),
+    sort_by: str = Query("newest", pattern=r"^(newest|price_asc|price_desc|popular)$"),
+    q: Optional[str] = Query(None, min_length=2, max_length=100),
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List active listings with filters and pagination."""
+    service = ListingService(db)
+    viewer_id = current_user.id if current_user else None
+    result = await service.list_listings(
+        page=page,
+        page_size=page_size,
+        category_id=category_id,
+        min_price=min_price,
+        max_price=max_price,
+        condition=condition,
+        region=region,
+        sort_by=sort_by,
+        search_query=q,
+        viewer_id=viewer_id,
+    )
+    return result
+
+
+@router.get(
+    "/my",
+    summary="My listings",
+    description="Get current user's listings.",
+)
+async def my_listings(
+    status: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get current user's listings."""
+    service = ListingService(db)
+    return await service.get_user_listings(
+        user_id=current_user.id,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get(
+    "/{listing_id}",
+    summary="Get listing details",
+    description="Get full listing details with seller info.",
+)
+async def get_listing(
+    listing_id: UUID,
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get listing details."""
+    service = ListingService(db)
+    viewer_id = current_user.id if current_user else None
+    data = await service.get_listing(
+        listing_id=listing_id,
+        viewer_id=viewer_id,
+    )
+    listing = data["listing"]
+    seller = data["seller"]
+
+    return {
+        "id": str(listing.id),
+        "user_id": str(listing.user_id),
+        "category_id": listing.category_id,
+        "title": listing.title,
+        "description": listing.description,
+        "price": listing.price,
+        "currency": listing.currency,
+        "is_negotiable": listing.is_negotiable,
+        "condition": listing.condition,
+        "status": listing.status,
+        "latitude": listing.latitude,
+        "longitude": listing.longitude,
+        "region": listing.region,
+        "city": listing.city,
+        "contact_type": listing.contact_type,
+        "views_count": listing.views_count,
+        "favorites_count": listing.favorites_count,
+        "images": [
+            {
+                "id": str(img.id),
+                "image_url": img.image_url,
+                "thumbnail_url": img.thumbnail_url,
+                "sort_order": img.sort_order,
+                "is_cover": img.is_cover,
+            }
+            for img in listing.images
+        ],
+        "created_at": listing.created_at.isoformat(),
+        "updated_at": listing.updated_at.isoformat(),
+        "seller_name": f"{seller.first_name} {seller.last_name or ''}".strip() if seller else None,
+        "seller_avatar": seller.avatar_url if seller else None,
+        "seller_rating": seller.rating if seller else None,
+        "is_favorited": data["is_favorited"],
+    }
+
+
+@router.post(
+    "",
+    summary="Create listing",
+    description="Create a new product listing.",
+)
+async def create_listing(
+    data: ListingCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a new listing."""
+    service = ListingService(db)
+    listing = await service.create_listing(
+        user_id=current_user.id,
+        data=data,
+    )
+    return {
+        "id": str(listing.id),
+        "status": listing.status,
+        "message": "Listing created successfully",
+    }
+
+
+@router.patch(
+    "/{listing_id}",
+    summary="Update listing",
+    description="Update an existing listing (owner only).",
+)
+async def update_listing(
+    listing_id: UUID,
+    data: ListingUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update a listing."""
+    service = ListingService(db)
+    listing = await service.update_listing(
+        listing_id=listing_id,
+        user_id=current_user.id,
+        data=data,
+    )
+    return {"id": str(listing.id), "message": "Listing updated successfully"}
+
+
+@router.delete(
+    "/{listing_id}",
+    summary="Delete listing",
+    description="Archive/delete a listing (owner only).",
+)
+async def delete_listing(
+    listing_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete (archive) a listing."""
+    service = ListingService(db)
+    await service.delete_listing(
+        listing_id=listing_id,
+        user_id=current_user.id,
+    )
+    return APIResponse(message="Listing deleted successfully")
+
+
+@router.post(
+    "/{listing_id}/mark-sold",
+    summary="Mark as sold",
+    description="Mark a listing as sold (owner only).",
+)
+async def mark_sold(
+    listing_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Mark listing as sold."""
+    service = ListingService(db)
+    await service.mark_sold(
+        listing_id=listing_id,
+        user_id=current_user.id,
+    )
+    return APIResponse(message="Listing marked as sold")
+
+
+# --- Favorites ---
+
+@router.post(
+    "/{listing_id}/favorite",
+    summary="Toggle favorite",
+    description="Add or remove a listing from favorites.",
+)
+async def toggle_favorite(
+    listing_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Toggle favorite status."""
+    service = ListingService(db)
+    is_favorited = await service.toggle_favorite(
+        listing_id=listing_id,
+        user_id=current_user.id,
+    )
+    return {
+        "is_favorited": is_favorited,
+        "message": "Added to favorites" if is_favorited else "Removed from favorites",
+    }
+
+
+@router.get(
+    "/user/favorites",
+    summary="My favorites",
+    description="Get current user's favorite listings.",
+)
+async def get_favorites(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get user's favorite listings."""
+    service = ListingService(db)
+    return await service.get_favorites(
+        user_id=current_user.id,
+        page=page,
+        page_size=page_size,
+    )

@@ -1,0 +1,92 @@
+import time
+import logging
+from collections import defaultdict
+
+from fastapi import Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
+
+from app.config import settings
+from app.core.exceptions import TooManyRequestsException
+
+logger = logging.getLogger(__name__)
+
+
+def setup_cors(app):
+    """Configure CORS middleware."""
+    origins = ["*"] if settings.DEBUG else settings.ALLOWED_HOSTS.split(",")
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+
+class RequestLoggingMiddleware(BaseHTTPMiddleware):
+    """Log all incoming requests with timing information."""
+
+    async def dispatch(self, request: Request, call_next):
+        start_time = time.time()
+
+        response = await call_next(request)
+
+        process_time = (time.time() - start_time) * 1000  # ms
+        logger.info(
+            f"{request.method} {request.url.path} "
+            f"- {response.status_code} "
+            f"- {process_time:.1f}ms"
+        )
+
+        response.headers["X-Process-Time"] = f"{process_time:.1f}ms"
+        return response
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    """Simple in-memory rate limiter.
+
+    For production, use Redis-based rate limiting.
+    """
+
+    def __init__(self, app, requests_per_minute: int = 100):
+        super().__init__(app)
+        self.requests_per_minute = requests_per_minute
+        self.requests: dict[str, list[float]] = defaultdict(list)
+
+    def _get_client_ip(self, request: Request) -> str:
+        forwarded = request.headers.get("X-Forwarded-For")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+        return request.client.host if request.client else "unknown"
+
+    async def dispatch(self, request: Request, call_next):
+        import os
+        if os.getenv("TESTING") == "true":
+            return await call_next(request)
+
+        client_ip = self._get_client_ip(request)
+        path = request.url.path
+        now = time.time()
+
+        # Apply different limits depending on the route
+        is_auth_limit = "/auth/send-otp" in path or "/auth/verify-otp" in path
+        limit = 5 if is_auth_limit else self.requests_per_minute
+        key = f"{client_ip}:{'auth' if is_auth_limit else 'general'}"
+
+        # Clean old requests (older than 1 minute)
+        self.requests[key] = [
+            ts for ts in self.requests[key] if now - ts < 60
+        ]
+
+        if len(self.requests[key]) >= limit:
+            raise TooManyRequestsException(
+                detail="Too many requests. Please try again later."
+            )
+
+        self.requests[key].append(now)
+
+        response = await call_next(request)
+        return response
+
