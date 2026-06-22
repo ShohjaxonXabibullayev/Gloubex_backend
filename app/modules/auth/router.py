@@ -11,6 +11,9 @@ from app.modules.auth.schemas import (
     TokenResponse,
     GoogleAuthRequest,
     AppleAuthRequest,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    ResetPasswordRequest,
 )
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
@@ -61,6 +64,36 @@ async def refresh_token(
     """Refresh authentication tokens."""
     service = AuthService(db)
     return await service.refresh_tokens(refresh_token=request.refresh_token)
+
+
+@router.post(
+    "/forgot-password",
+    response_model=ForgotPasswordResponse,
+    summary="Forgot Password (1-qadam)",
+    description="Email yoki telefon raqamni tekshiradi va parolni tiklash tokenini qaytaradi.",
+)
+async def forgot_password(
+    request: ForgotPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Request password reset token."""
+    service = AuthService(db)
+    return await service.forgot_password(request)
+
+
+@router.post(
+    "/reset-password",
+    response_model=dict,
+    summary="Reset Password (2-qadam)",
+    description="Reset token va yangi parol bilan parolni yangilaydi.",
+)
+async def reset_password(
+    request: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Reset user password using reset token."""
+    service = AuthService(db)
+    return await service.reset_password(request)
 
 
 @router.post(

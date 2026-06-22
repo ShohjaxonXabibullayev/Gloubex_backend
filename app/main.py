@@ -39,6 +39,22 @@ async def lifespan(app: FastAPI):
         sentry_sdk.init(dsn=settings.SENTRY_DSN)
         logger.info("   Sentry initialized")
 
+    # Sync Meilisearch on startup
+    try:
+        from app.database import async_session
+        from app.modules.listings.models import Listing
+        from app.core.search import search_service
+        from sqlalchemy import select
+        
+        async with async_session() as db:
+            result = await db.execute(select(Listing).where(Listing.status == "active"))
+            active_listings = result.scalars().all()
+            for listing in active_listings:
+                await search_service.index_listing(listing)
+        logger.info(f"   Synced {len(active_listings)} active listings to Meilisearch.")
+    except Exception as e:
+        logger.warning(f"   Failed to sync listings to Meilisearch on startup: {e}")
+
     yield
 
     logger.info(f"👋 Shutting down {settings.APP_NAME}")

@@ -2,9 +2,9 @@ import uuid
 
 from sqlalchemy import (
     Boolean, Column, DateTime, ForeignKey, Integer,
-    String, Text, func,
+    String, Text, func, JSON,
 )
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import UUID
 
 from app.database import Base
 
@@ -80,7 +80,7 @@ class Notification(Base):
     type = Column(String(50), nullable=False)
     title = Column(String(200), nullable=False)
     body = Column(Text, nullable=True)
-    data = Column(JSONB, nullable=True)
+    data = Column(JSON, nullable=True)
     is_read = Column(Boolean, default=False)
     created_at = Column(
         DateTime(timezone=True),

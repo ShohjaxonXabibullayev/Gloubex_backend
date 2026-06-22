@@ -97,3 +97,24 @@ async def test_upload_avatar_success(client: AsyncClient, authenticated_user: tu
         data = response.json()
         assert data["avatar_url"] == "http://localhost:9000/gloubex-media/avatars/test_avatar.jpg"
         mock_upload.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_get_me_no_phone_success(client: AsyncClient, db: AsyncSession):
+    user = User(
+        phone=None,
+        first_name="Jasur",
+        last_name="Bazarov",
+        email="jasur_no_phone@gmail.com",
+    )
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    
+    token = create_access_token(user_id=str(user.id), extra_claims={"role": user.role})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    response = await client.get("/api/v1/users/me", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["first_name"] == "Jasur"
+    assert data["phone"] is None

@@ -54,6 +54,14 @@ class ListingService:
         await self.db.flush()
         await self.db.refresh(listing, ["images"])
         logger.info(f"Listing created: {listing.id} by user {user_id}")
+
+        # Index in search
+        try:
+            from app.core.search import search_service
+            await search_service.index_listing(listing)
+        except Exception as e:
+            logger.warning(f"Failed to index listing on creation: {e}")
+
         return listing
 
     async def get_listing(
@@ -74,6 +82,7 @@ class ListingService:
         # Increment view count
         listing.views_count += 1
         await self.db.flush()
+        await self.db.refresh(listing, ["created_at", "updated_at"])
 
         # Get seller info
         seller_result = await self.db.execute(
@@ -114,6 +123,57 @@ class ListingService:
         viewer_id: Optional[UUID] = None,
     ) -> dict:
         """List active listings with filters and pagination."""
+        # 1. Try Meilisearch full-text search first if a query is provided
+        if search_query:
+            try:
+                from app.core.search import search_service
+                search_result = await search_service.search_listings(
+                    q=search_query,
+                    category_id=category_id,
+                    condition=condition,
+                    region=region,
+                    min_price=min_price,
+                    max_price=max_price,
+                    sort_by=sort_by,
+                    page=page,
+                    page_size=page_size,
+                )
+                if search_result is not None:
+                    total, matched_ids = search_result
+                    if not matched_ids:
+                        return {
+                            "items": [],
+                            "total": 0,
+                            "page": page,
+                            "page_size": page_size,
+                            "total_pages": 0,
+                        }
+                    
+                    # Fetch database entities preserving Meilisearch sort order
+                    order_by_clause = case(
+                        {val: i for i, val in enumerate(matched_ids)},
+                        value=Listing.id
+                    )
+                    query = (
+                        select(Listing)
+                        .options(selectinload(Listing.images))
+                        .where(Listing.id.in_(matched_ids))
+                        .order_by(order_by_clause)
+                    )
+                    result = await self.db.execute(query)
+                    listings = result.scalars().all()
+                    
+                    return {
+                        "items": listings,
+                        "total": total,
+                        "page": page,
+                        "page_size": page_size,
+                        "total_pages": (total + page_size - 1) // page_size,
+                    }
+            except Exception as e:
+                logger.error(f"Search fallback triggered due to error: {e}")
+
+        # 2. Database Fallback (when no search query or Meilisearch is down)
         query = select(Listing).where(Listing.status == "active")
 
         # Filters
@@ -191,6 +251,14 @@ class ListingService:
 
         await self.db.flush()
         await self.db.refresh(listing)
+
+        # Index in search
+        try:
+            from app.core.search import search_service
+            await search_service.index_listing(listing)
+        except Exception as e:
+            logger.warning(f"Failed to index listing on update: {e}")
+
         return listing
 
     async def delete_listing(self, listing_id: UUID, user_id: UUID):
@@ -207,6 +275,13 @@ class ListingService:
         listing.status = "archived"
         await self.db.flush()
 
+        # Remove from search
+        try:
+            from app.core.search import search_service
+            await search_service.remove_listing(listing_id)
+        except Exception as e:
+            logger.warning(f"Failed to remove listing from search: {e}")
+
     async def mark_sold(self, listing_id: UUID, user_id: UUID):
         """Mark listing as sold."""
         result = await self.db.execute(
@@ -220,6 +295,13 @@ class ListingService:
 
         listing.status = "sold"
         await self.db.flush()
+
+        # Remove from search
+        try:
+            from app.core.search import search_service
+            await search_service.remove_listing(listing_id)
+        except Exception as e:
+            logger.warning(f"Failed to remove listing from search: {e}")
 
     async def toggle_favorite(
         self,
@@ -325,3 +407,127 @@ class ListingService:
             "page_size": page_size,
             "total_pages": (total + page_size - 1) // page_size,
         }
+
+    async def upload_image(
+        self,
+        listing_id: UUID,
+        user_id: UUID,
+        file_bytes: bytes,
+        filename: str,
+    ) -> ListingImage:
+        """Compress and upload a listing image."""
+        # Check listing exists and belongs to user
+        result = await self.db.execute(
+            select(Listing)
+            .options(selectinload(Listing.images))
+            .where(Listing.id == listing_id)
+        )
+        listing = result.scalar_one_or_none()
+        if not listing:
+            raise NotFoundException("Listing not found")
+        if listing.user_id != user_id:
+            raise ForbiddenException("You can only upload images to your own listings")
+
+        # Limit images
+        if len(listing.images) >= settings.MAX_IMAGES_PER_LISTING:
+            raise BadRequestException(f"You can only upload up to {settings.MAX_IMAGES_PER_LISTING} images per listing.")
+
+        # Import compression utilities
+        from app.core.image import compress_image
+        from app.core.storage import storage
+        import uuid
+
+        # Compress main and thumbnail
+        main_bytes = compress_image(file_bytes, max_dimension=settings.IMAGE_MAX_DIMENSION, quality=85)
+        thumb_bytes = compress_image(file_bytes, max_dimension=settings.THUMBNAIL_DIMENSION, quality=80)
+
+        ext = filename.split(".")[-1].lower()
+        if ext not in ("jpg", "jpeg", "png", "heic"):
+            ext = "jpg"
+
+        image_uuid = uuid.uuid4().hex
+        main_filename = f"listings/{listing_id}_{image_uuid}.{ext}"
+        thumb_filename = f"listings/{listing_id}_{image_uuid}_thumb.{ext}"
+
+        image_url = await storage.upload_file(main_bytes, main_filename, "image/jpeg")
+        thumbnail_url = await storage.upload_file(thumb_bytes, thumb_filename, "image/jpeg")
+
+        if not image_url or not thumbnail_url:
+            raise BadRequestException("Failed to upload image to storage")
+
+        # Add image to DB
+        # If it's the first image, make it cover
+        is_cover = len(listing.images) == 0
+        sort_order = len(listing.images)
+
+        image = ListingImage(
+            listing_id=listing_id,
+            image_url=image_url,
+            thumbnail_url=thumbnail_url,
+            sort_order=sort_order,
+            is_cover=is_cover,
+        )
+        self.db.add(image)
+        await self.db.flush()
+        
+        # Index in search
+        try:
+            from app.core.search import search_service
+            await search_service.index_listing(listing)
+        except Exception as e:
+            logger.warning(f"Failed to index listing on image upload: {e}")
+
+        return image
+
+    async def delete_image(self, listing_id: UUID, image_id: UUID, user_id: UUID):
+        """Delete a listing image."""
+        result = await self.db.execute(
+            select(Listing)
+            .options(selectinload(Listing.images))
+            .where(Listing.id == listing_id)
+        )
+        listing = result.scalar_one_or_none()
+        if not listing:
+            raise NotFoundException("Listing not found")
+        if listing.user_id != user_id:
+            raise ForbiddenException("You can only delete images from your own listings")
+
+        image_result = await self.db.execute(
+            select(ListingImage).where(ListingImage.id == image_id)
+        )
+        image = image_result.scalar_one_or_none()
+        if not image or image.listing_id != listing_id:
+            raise NotFoundException("Image not found on this listing")
+
+        # Delete from storage
+        from app.core.storage import storage
+        try:
+            await storage.delete_file(image.image_url)
+            await storage.delete_file(image.thumbnail_url)
+        except Exception as e:
+            logger.warning(f"Failed to delete old image files: {e}")
+
+        # Delete from DB
+        was_cover = image.is_cover
+        await self.db.delete(image)
+        await self.db.flush()
+
+        # Re-fetch listing images to update cover/sort_order if needed
+        await self.db.refresh(listing, ["images"])
+        
+        if was_cover and len(listing.images) > 0:
+            # Elect new cover (first image)
+            listing.images[0].is_cover = True
+            await self.db.flush()
+
+        # Update sort orders
+        for idx, img in enumerate(listing.images):
+            img.sort_order = idx
+        await self.db.flush()
+
+        # Index in search
+        try:
+            from app.core.search import search_service
+            await search_service.index_listing(listing)
+        except Exception as e:
+            logger.warning(f"Failed to index listing on image deletion: {e}")

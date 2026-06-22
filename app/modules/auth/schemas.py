@@ -91,8 +91,8 @@ class TokenResponse(BaseModel):
 class UserResponse(BaseModel):
     """Public user profile response."""
     id: uuid.UUID
-    phone: str
-    first_name: str
+    phone: Optional[str] = None
+    first_name: Optional[str] = None
     last_name: Optional[str] = None
     avatar_url: Optional[str] = None
     region: Optional[str] = None
@@ -176,3 +176,47 @@ class LoginRequest(BaseModel):
 
     def model_post_init(self, __context):
         self.login = validate_email_or_phone(self.login)
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Request schema for forgot password (step 1)."""
+    login: str = Field(
+        ...,
+        description="Email manzili yoki telefon raqami",
+        examples=["+998901234567", "user@gmail.com"],
+    )
+
+    def model_post_init(self, __context):
+        self.login = validate_email_or_phone(self.login)
+
+
+class ResetPasswordRequest(BaseModel):
+    """Request schema for reset password (step 2)."""
+    reset_token: str = Field(
+        ...,
+        description="Parolni tiklash tokeni (forgot-password dan olingan)",
+    )
+    new_password: str = Field(
+        ...,
+        min_length=8,
+        description="Yangi parol (kamida 8 ta belgi)",
+    )
+    new_password_confirm: str = Field(
+        ...,
+        description="Yangi parolni tasdiqlash",
+    )
+
+    @model_validator(mode="after")
+    def verify_passwords_match(self) -> "ResetPasswordRequest":
+        if self.new_password != self.new_password_confirm:
+            raise ValueError("Parollar mos kelmadi.")
+        if not re.match(r"^(?=.*[A-Za-z])(?=.*\d).{8,}$", self.new_password):
+            raise ValueError("Parol kamida 8 belgi, bitta harf va bitta raqam bo'lishi kerak.")
+        return self
+
+
+class ForgotPasswordResponse(BaseModel):
+    """Response for forgot password request."""
+    message: str
+    reset_token: str  # In production, send via SMS/email; for MVP return directly
+    expires_in: int  # seconds

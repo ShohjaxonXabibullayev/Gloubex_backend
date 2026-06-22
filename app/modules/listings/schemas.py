@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Optional, List
+import uuid
 from pydantic import BaseModel, Field
 
 
@@ -53,7 +54,7 @@ class ListingUpdateRequest(BaseModel):
 
 class ListingImageResponse(BaseModel):
     """Listing image response."""
-    id: str
+    id: uuid.UUID
     image_url: str
     thumbnail_url: str
     sort_order: int
@@ -64,8 +65,8 @@ class ListingImageResponse(BaseModel):
 
 class ListingResponse(BaseModel):
     """Listing detail response."""
-    id: str
-    user_id: str
+    id: uuid.UUID
+    user_id: uuid.UUID
     category_id: Optional[int] = None
     title: str
     description: str
@@ -95,7 +96,7 @@ class ListingResponse(BaseModel):
 
 class ListingListResponse(BaseModel):
     """Listing card for list views (compact)."""
-    id: str
+    id: uuid.UUID
     title: str
     price: Optional[float] = None
     currency: str = "UZS"

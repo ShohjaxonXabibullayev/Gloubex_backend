@@ -24,6 +24,9 @@ from app.modules.auth.schemas import (
     TokenResponse,
     RegisterRequest,
     LoginRequest,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    ResetPasswordRequest,
 )
 
 logger = logging.getLogger(__name__)
@@ -166,6 +169,68 @@ class AuthService:
             expires_in=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
             is_new_user=False,
         )
+
+    async def forgot_password(self, data: ForgotPasswordRequest) -> ForgotPasswordResponse:
+        """Step 1: Verify identifier exists and return a reset token."""
+        identifier = data.login
+        is_email = "@" in identifier
+
+        if is_email:
+            result = await self.db.execute(select(User).where(User.email == identifier))
+        else:
+            result = await self.db.execute(select(User).where(User.phone == identifier))
+
+        user = result.scalar_one_or_none()
+        if not user:
+            raise BadRequestException(
+                detail="Ushbu email yoki telefon raqam bilan foydalanuvchi topilmadi.",
+                error_code="USER_NOT_FOUND",
+            )
+
+        # Generate a short-lived reset token (15 min)
+        reset_token = create_access_token(
+            user_id=str(user.id),
+            extra_claims={"type": "password_reset"},
+        )
+
+        logger.info(f"Password reset requested for: {identifier}")
+
+        return ForgotPasswordResponse(
+            message="Parolni tiklash tokeni yaratildi. Yangi parolingizni kiriting.",
+            reset_token=reset_token,
+            expires_in=15 * 60,  # 15 minutes
+        )
+
+    async def reset_password(self, data: ResetPasswordRequest) -> dict:
+        """Step 2: Verify reset token and set new password."""
+        payload = decode_token(data.reset_token)
+        if not payload:
+            raise UnauthorizedException(
+                detail="Noto'g'ri yoki muddati o'tgan token.",
+                error_code="INVALID_RESET_TOKEN",
+            )
+
+        if payload.get("type") != "password_reset":
+            raise UnauthorizedException(
+                detail="Token turi noto'g'ri.",
+                error_code="INVALID_TOKEN_TYPE",
+            )
+
+        user_id = payload.get("sub")
+        user = await self._get_user_by_id(user_id)
+        if not user:
+            raise UnauthorizedException(
+                detail="Foydalanuvchi topilmadi.",
+                error_code="USER_NOT_FOUND",
+            )
+
+        # Update password
+        user.hashed_password = hash_password(data.new_password)
+        await self.db.flush()
+
+        logger.info(f"Password reset completed for user: {user_id}")
+
+        return {"message": "Parol muvaffaqiyatli yangilandi. Tizimga kiring."}
 
     async def send_otp(self, phone: str) -> dict:
         """Send OTP code to phone number.

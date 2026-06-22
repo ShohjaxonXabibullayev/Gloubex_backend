@@ -1,9 +1,10 @@
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.core.pagination import APIResponse
 from app.modules.auth.dependencies import get_current_user, get_optional_user
@@ -258,3 +259,55 @@ async def get_favorites(
         page=page,
         page_size=page_size,
     )
+
+
+@router.post(
+    "/{listing_id}/images",
+    response_model=ListingImageResponse,
+    summary="Upload listing image",
+    description="Upload a new image for a listing. Maximum 10 images.",
+)
+async def upload_listing_image(
+    listing_id: UUID,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Upload an image to the listing."""
+    if not file.content_type or not file.content_type.startswith("image/"):
+        from app.core.exceptions import BadRequestException
+        raise BadRequestException("File must be an image.")
+
+    file_bytes = await file.read()
+    if len(file_bytes) > settings.MAX_IMAGE_SIZE_MB * 1024 * 1024:
+        from app.core.exceptions import BadRequestException
+        raise BadRequestException(f"Image file size must be less than {settings.MAX_IMAGE_SIZE_MB}MB.")
+
+    service = ListingService(db)
+    return await service.upload_image(
+        listing_id=listing_id,
+        user_id=current_user.id,
+        file_bytes=file_bytes,
+        filename=file.filename or "image.jpg",
+    )
+
+
+@router.delete(
+    "/{listing_id}/images/{image_id}",
+    summary="Delete listing image",
+    description="Delete an image from a listing.",
+)
+async def delete_listing_image(
+    listing_id: UUID,
+    image_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete an image from the listing."""
+    service = ListingService(db)
+    await service.delete_image(
+        listing_id=listing_id,
+        image_id=image_id,
+        user_id=current_user.id,
+    )
+    return APIResponse(message="Image deleted successfully")
