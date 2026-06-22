@@ -1,8 +1,10 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.core.middleware import (
@@ -55,6 +57,35 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"   Failed to sync listings to Meilisearch on startup: {e}")
 
+    # Initialize S3/MinIO bucket on startup
+    try:
+        from app.core.storage import storage
+        import json
+        bucket_name = storage.bucket_name
+        try:
+            storage.client.head_bucket(Bucket=bucket_name)
+        except Exception:
+            logger.info(f"   S3 bucket '{bucket_name}' not found. Creating bucket...")
+            storage.client.create_bucket(Bucket=bucket_name)
+            
+        # Apply public read-only policy
+        policy = {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Sid": "PublicReadGetObject",
+                    "Effect": "Allow",
+                    "Principal": "*",
+                    "Action": ["s3:GetObject"],
+                    "Resource": [f"arn:aws:s3:::{bucket_name}/*"]
+                }
+            ]
+        }
+        storage.client.put_bucket_policy(Bucket=bucket_name, Policy=json.dumps(policy))
+        logger.info(f"   S3 bucket '{bucket_name}' initialized and policy set.")
+    except Exception as e:
+        logger.warning(f"   Failed to initialize S3/MinIO bucket on startup: {e}")
+
     yield
 
     logger.info(f"👋 Shutting down {settings.APP_NAME}")
@@ -77,6 +108,11 @@ app = FastAPI(
 setup_cors(app)
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(RateLimitMiddleware, requests_per_minute=100)
+
+# Serve local uploads as static files
+# Trigger reload for new env configuration
+os.makedirs("uploads", exist_ok=True)
+app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
 
 # Global exception handler
