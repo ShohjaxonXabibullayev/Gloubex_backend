@@ -123,6 +123,9 @@ class ListingService:
         viewer_id: Optional[UUID] = None,
     ) -> dict:
         """List active listings with filters and pagination."""
+        listings = []
+        total = 0
+
         # 1. Try Meilisearch full-text search first if a query is provided
         if search_query:
             try:
@@ -162,64 +165,108 @@ class ListingService:
                     )
                     result = await self.db.execute(query)
                     listings = result.scalars().all()
-                    
-                    return {
-                        "items": listings,
-                        "total": total,
-                        "page": page,
-                        "page_size": page_size,
-                        "total_pages": (total + page_size - 1) // page_size,
-                    }
             except Exception as e:
                 logger.error(f"Search fallback triggered due to error: {e}")
 
         # 2. Database Fallback (when no search query or Meilisearch is down)
-        query = select(Listing).where(Listing.status == "active")
+        if not search_query or not listings:
+            query = select(Listing).where(Listing.status == "active")
 
-        # Filters
-        if category_id:
-            query = query.where(Listing.category_id == category_id)
-        if min_price is not None:
-            query = query.where(Listing.price >= min_price)
-        if max_price is not None:
-            query = query.where(Listing.price <= max_price)
-        if condition:
-            query = query.where(Listing.condition == condition)
-        if region:
-            query = query.where(Listing.region == region)
-        if search_query:
-            query = query.where(
-                or_(
-                    Listing.title.ilike(f"%{search_query}%"),
-                    Listing.description.ilike(f"%{search_query}%"),
+            # Filters
+            if category_id:
+                query = query.where(Listing.category_id == category_id)
+            if min_price is not None:
+                query = query.where(Listing.price >= min_price)
+            if max_price is not None:
+                query = query.where(Listing.price <= max_price)
+            if condition:
+                query = query.where(Listing.condition == condition)
+            if region:
+                query = query.where(Listing.region == region)
+            if search_query:
+                query = query.where(
+                    or_(
+                        Listing.title.ilike(f"%{search_query}%"),
+                        Listing.description.ilike(f"%{search_query}%"),
+                    )
+                )
+
+            # Count total
+            count_query = select(func.count()).select_from(query.subquery())
+            total_result = await self.db.execute(count_query)
+            total = total_result.scalar()
+
+            # Sorting
+            if sort_by == "newest":
+                query = query.order_by(Listing.created_at.desc())
+            elif sort_by == "price_asc":
+                query = query.order_by(Listing.price.asc().nulls_last())
+            elif sort_by == "price_desc":
+                query = query.order_by(Listing.price.desc().nulls_last())
+            elif sort_by == "popular":
+                query = query.order_by(Listing.views_count.desc())
+
+            # Pagination
+            offset = (page - 1) * page_size
+            query = query.offset(offset).limit(page_size)
+            query = query.options(selectinload(Listing.images))
+
+            result = await self.db.execute(query)
+            listings = result.scalars().all()
+
+        # Check favorites for the listings if viewer_id is set
+        favorited_ids = set()
+        if viewer_id and listings:
+            listing_ids = [l.id for l in listings]
+            fav_result = await self.db.execute(
+                select(Favorite.listing_id).where(
+                    and_(
+                        Favorite.user_id == viewer_id,
+                        Favorite.listing_id.in_(listing_ids)
+                    )
                 )
             )
+            favorited_ids = {str(r) for r in fav_result.scalars().all()}
 
-        # Count total
-        count_query = select(func.count()).select_from(query.subquery())
-        total_result = await self.db.execute(count_query)
-        total = total_result.scalar()
-
-        # Sorting
-        if sort_by == "newest":
-            query = query.order_by(Listing.created_at.desc())
-        elif sort_by == "price_asc":
-            query = query.order_by(Listing.price.asc().nulls_last())
-        elif sort_by == "price_desc":
-            query = query.order_by(Listing.price.desc().nulls_last())
-        elif sort_by == "popular":
-            query = query.order_by(Listing.views_count.desc())
-
-        # Pagination
-        offset = (page - 1) * page_size
-        query = query.offset(offset).limit(page_size)
-        query = query.options(selectinload(Listing.images))
-
-        result = await self.db.execute(query)
-        listings = result.scalars().all()
+        serialized_items = []
+        for l in listings:
+            item_dict = {
+                "id": str(l.id),
+                "user_id": str(l.user_id),
+                "category_id": l.category_id,
+                "title": l.title,
+                "description": l.description,
+                "price": l.price,
+                "currency": l.currency,
+                "is_negotiable": l.is_negotiable,
+                "condition": l.condition,
+                "status": l.status,
+                "reject_reason": l.reject_reason,
+                "latitude": l.latitude,
+                "longitude": l.longitude,
+                "region": l.region,
+                "city": l.city,
+                "contact_type": l.contact_type,
+                "views_count": l.views_count,
+                "favorites_count": l.favorites_count,
+                "created_at": l.created_at.isoformat() if l.created_at else None,
+                "updated_at": l.updated_at.isoformat() if l.updated_at else None,
+                "images": [
+                    {
+                        "id": str(img.id),
+                        "image_url": img.image_url,
+                        "thumbnail_url": img.thumbnail_url,
+                        "sort_order": img.sort_order,
+                        "is_cover": img.is_cover,
+                    }
+                    for img in l.images
+                ],
+                "is_favorited": str(l.id) in favorited_ids
+            }
+            serialized_items.append(item_dict)
 
         return {
-            "items": listings,
+            "items": serialized_items,
             "total": total,
             "page": page,
             "page_size": page_size,
@@ -400,8 +447,45 @@ class ListingService:
         result = await self.db.execute(query)
         listings = result.scalars().all()
 
+        serialized_items = []
+        for l in listings:
+            item_dict = {
+                "id": str(l.id),
+                "user_id": str(l.user_id),
+                "category_id": l.category_id,
+                "title": l.title,
+                "description": l.description,
+                "price": l.price,
+                "currency": l.currency,
+                "is_negotiable": l.is_negotiable,
+                "condition": l.condition,
+                "status": l.status,
+                "reject_reason": l.reject_reason,
+                "latitude": l.latitude,
+                "longitude": l.longitude,
+                "region": l.region,
+                "city": l.city,
+                "contact_type": l.contact_type,
+                "views_count": l.views_count,
+                "favorites_count": l.favorites_count,
+                "created_at": l.created_at.isoformat() if l.created_at else None,
+                "updated_at": l.updated_at.isoformat() if l.updated_at else None,
+                "images": [
+                    {
+                        "id": str(img.id),
+                        "image_url": img.image_url,
+                        "thumbnail_url": img.thumbnail_url,
+                        "sort_order": img.sort_order,
+                        "is_cover": img.is_cover,
+                    }
+                    for img in l.images
+                ],
+                "is_favorited": True
+            }
+            serialized_items.append(item_dict)
+
         return {
-            "items": listings,
+            "items": serialized_items,
             "total": total,
             "page": page,
             "page_size": page_size,
