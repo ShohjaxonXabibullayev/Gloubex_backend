@@ -132,6 +132,7 @@ async def get_listing(
         "seller_avatar": seller.avatar_url if seller else None,
         "seller_rating": seller.rating if seller else None,
         "is_favorited": data["is_favorited"],
+        "attributes": listing.attributes,
     }
 
 

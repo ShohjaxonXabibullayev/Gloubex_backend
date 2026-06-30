@@ -2,7 +2,7 @@ import uuid
 
 from sqlalchemy import (
     Boolean, Column, DateTime, Float, ForeignKey, Integer,
-    String, Text, func,
+    String, Text, func, JSON,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -60,6 +60,7 @@ class Listing(Base):
     )
     expires_at = Column(DateTime(timezone=True), nullable=True)
     promoted_until = Column(DateTime(timezone=True), nullable=True)
+    attributes = Column(JSON, nullable=True)
 
     # Relationships
     user = relationship("User", back_populates="listings")

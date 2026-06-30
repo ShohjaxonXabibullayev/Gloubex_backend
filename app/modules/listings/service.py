@@ -48,6 +48,7 @@ class ListingService:
             region=data.region,
             city=data.city,
             contact_type=data.contact_type,
+            attributes=data.attributes,
             status="active",  # Auto-approve for MVP; change to "pending" later
         )
         self.db.add(listing)
@@ -270,6 +271,7 @@ class ListingService:
                 "created_at": l.created_at.isoformat() if l.created_at else None,
                 "updated_at": l.updated_at.isoformat() if l.updated_at else None,
                 "promoted_until": l.promoted_until.isoformat() if l.promoted_until else None,
+                "attributes": l.attributes,
                 "images": [
                     {
                         "id": str(img.id),
