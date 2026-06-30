@@ -100,6 +100,7 @@ class UserResponse(BaseModel):
     rating: float = 0.0
     reviews_count: int = 0
     is_verified: bool = False
+    identity_status: str = "unverified"
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -220,3 +221,28 @@ class ForgotPasswordResponse(BaseModel):
     message: str
     reset_token: str  # In production, send via SMS/email; for MVP return directly
     expires_in: int  # seconds
+
+
+class ChangePasswordRequest(BaseModel):
+    """Request schema to change user password."""
+    current_password: str = Field(
+        ...,
+        description="Joriy parol",
+    )
+    new_password: str = Field(
+        ...,
+        min_length=8,
+        description="Yangi parol (kamida 8 ta belgi)",
+    )
+    new_password_confirm: str = Field(
+        ...,
+        description="Yangi parolni tasdiqlash",
+    )
+
+    @model_validator(mode="after")
+    def verify_passwords_match(self) -> "ChangePasswordRequest":
+        if self.new_password != self.new_password_confirm:
+            raise ValueError("Yangi parollar mos kelmadi.")
+        if not re.match(r"^(?=.*[A-Za-z])(?=.*\d).{8,}$", self.new_password):
+            raise ValueError("Parol kamida 8 belgi, bitta harf va bitta raqam bo'lishi kerak.")
+        return self

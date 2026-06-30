@@ -14,6 +14,7 @@ from app.modules.auth.schemas import (
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     ResetPasswordRequest,
+    ChangePasswordRequest,
 )
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
@@ -94,6 +95,22 @@ async def reset_password(
     """Reset user password using reset token."""
     service = AuthService(db)
     return await service.reset_password(request)
+
+
+@router.post(
+    "/change-password",
+    response_model=dict,
+    summary="Change User Password",
+    description="Verify current password and set new password for the current user.",
+)
+async def change_password(
+    request: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Change user password."""
+    service = AuthService(db)
+    return await service.change_password(current_user, request)
 
 
 @router.post(

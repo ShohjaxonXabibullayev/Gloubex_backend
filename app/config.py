@@ -52,6 +52,7 @@ class Settings(BaseSettings):
 
     # Firebase
     FIREBASE_CREDENTIALS_PATH: Optional[str] = None
+    FIREBASE_PROJECT_ID: Optional[str] = None
 
     # Sentry
     SENTRY_DSN: Optional[str] = None
@@ -87,5 +88,22 @@ class Settings(BaseSettings):
         "case_sensitive": True,
     }
 
+    def check_env_warnings(self):
+        import logging
+        logger = logging.getLogger("app.config")
+        # Warn about critical missing environment variables in production/development
+        critical_vars = {
+            "SECRET_KEY": "SECRET_KEY is at default 'change-me-in-production'.",
+            "JWT_SECRET_KEY": "JWT_SECRET_KEY is at default 'change-me-in-production'.",
+            "SMS_API_EMAIL": "SMS_API_EMAIL is not set. SMS OTP will not work.",
+            "SMS_API_PASSWORD": "SMS_API_PASSWORD is not set. SMS OTP will not work.",
+            "FIREBASE_CREDENTIALS_PATH": "FIREBASE_CREDENTIALS_PATH is not set. Push notifications are disabled.",
+        }
+        for var, warning in critical_vars.items():
+            val = getattr(self, var)
+            if not val or val == "change-me-in-production":
+                logger.warning(f"⚠️ CONFIG WARNING: {warning}")
+
 
 settings = Settings()
+settings.check_env_warnings()

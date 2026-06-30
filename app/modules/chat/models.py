@@ -66,27 +66,6 @@ class Message(Base):
     )
 
 
-class Notification(Base):
-    """Push notification record."""
-    __tablename__ = "notifications"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id = Column(
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    type = Column(String(50), nullable=False)
-    title = Column(String(200), nullable=False)
-    body = Column(Text, nullable=True)
-    data = Column(JSON, nullable=True)
-    is_read = Column(Boolean, default=False)
-    created_at = Column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-    )
 
 
 class Report(Base):

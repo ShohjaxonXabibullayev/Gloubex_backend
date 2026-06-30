@@ -14,11 +14,20 @@ from app.core.middleware import (
 )
 from app.core.exceptions import AppException
 
-# Import routers
 from app.modules.auth.router import router as auth_router
 from app.modules.listings.router import router as listings_router
 from app.modules.categories.router import router as categories_router
 from app.modules.users.router import router as users_router
+from app.modules.orders.router import router as orders_router
+from app.modules.chat.router import router as chat_router
+from app.modules.chat.websocket import router as chat_ws_router
+from app.modules.notifications.router import router as notifications_router
+from app.modules.admin.router import router as admin_router
+from sqladmin import Admin
+from app.modules.admin.views import admin_views, admin_auth
+from starlette.middleware.sessions import SessionMiddleware
+from app.database import engine
+
 
 # Configure logging
 logging.basicConfig(
@@ -106,6 +115,7 @@ app = FastAPI(
 
 # Middleware
 setup_cors(app)
+app.add_middleware(SessionMiddleware, secret_key=settings.SECRET_KEY)
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(RateLimitMiddleware, requests_per_minute=100)
 
@@ -113,6 +123,12 @@ app.add_middleware(RateLimitMiddleware, requests_per_minute=100)
 # Trigger reload for new env configuration
 os.makedirs("uploads", exist_ok=True)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+
+# Initialize Admin Panel (SQLAdmin)
+admin = Admin(app, engine, authentication_backend=admin_auth)
+for view in admin_views:
+    admin.add_view(view)
+
 
 
 # Global exception handler
@@ -146,6 +162,11 @@ app.include_router(auth_router, prefix="/api/v1")
 app.include_router(listings_router, prefix="/api/v1")
 app.include_router(categories_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")
+app.include_router(orders_router, prefix="/api/v1")
+app.include_router(chat_router, prefix="/api/v1")
+app.include_router(chat_ws_router)
+app.include_router(notifications_router, prefix="/api/v1")
+app.include_router(admin_router, prefix="/api/v1")
 
 
 # Health check

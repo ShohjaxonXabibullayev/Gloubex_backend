@@ -174,3 +174,33 @@ class Withdrawal(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class WalletTransaction(Base):
+    """Transactions relating to User Wallet (SellerWallet)."""
+    __tablename__ = "wallet_transactions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    wallet_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("seller_wallets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    type = Column(String(20), nullable=False)  # deposit, promotion_purchase
+    amount = Column(Float, nullable=False)
+    currency = Column(String(10), default="UZS")
+    status = Column(
+        String(20), default="pending"
+    )  # pending, completed, failed, cancelled
+    provider = Column(String(20), nullable=True)  # payme, click, manual
+    provider_transaction_id = Column(String(100), nullable=True)
+    metadata_ = Column("metadata", JSON, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    # Relationships
+    wallet = relationship("SellerWallet")

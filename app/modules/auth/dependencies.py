@@ -108,3 +108,7 @@ def require_role(*roles: str):
         return current_user
 
     return _check_role
+
+
+require_admin = require_role("admin", "super_admin")
+

@@ -59,6 +59,7 @@ class Listing(Base):
         nullable=False,
     )
     expires_at = Column(DateTime(timezone=True), nullable=True)
+    promoted_until = Column(DateTime(timezone=True), nullable=True)
 
     # Relationships
     user = relationship("User", back_populates="listings")

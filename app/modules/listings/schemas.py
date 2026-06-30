@@ -90,6 +90,7 @@ class ListingResponse(BaseModel):
     seller_avatar: Optional[str] = None
     seller_rating: Optional[float] = None
     is_favorited: bool = False
+    promoted_until: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
 
@@ -109,5 +110,6 @@ class ListingListResponse(BaseModel):
     favorites_count: int = 0
     created_at: datetime
     is_favorited: bool = False
+    promoted_until: Optional[datetime] = None
 
     model_config = {"from_attributes": True}

@@ -174,7 +174,20 @@ class ListingService:
 
             # Filters
             if category_id:
-                query = query.where(Listing.category_id == category_id)
+                # Get category and all its children IDs recursively
+                from app.modules.categories.models import Category
+                cat_result = await self.db.execute(select(Category.id, Category.parent_id))
+                cats = cat_result.all()
+                
+                descendants = [category_id]
+                to_check = [category_id]
+                while to_check:
+                    current = to_check.pop(0)
+                    children = [c_id for c_id, p_id in cats if p_id == current]
+                    descendants.extend(children)
+                    to_check.extend(children)
+                
+                query = query.where(Listing.category_id.in_(descendants))
             if min_price is not None:
                 query = query.where(Listing.price >= min_price)
             if max_price is not None:
@@ -196,15 +209,20 @@ class ListingService:
             total_result = await self.db.execute(count_query)
             total = total_result.scalar()
 
-            # Sorting
+            # Sorting (Active target/promoted listings are always pinned first)
+            is_promoted = case(
+                (Listing.promoted_until > func.now(), 1),
+                else_=0
+            )
+
             if sort_by == "newest":
-                query = query.order_by(Listing.created_at.desc())
+                query = query.order_by(is_promoted.desc(), Listing.created_at.desc())
             elif sort_by == "price_asc":
-                query = query.order_by(Listing.price.asc().nulls_last())
+                query = query.order_by(is_promoted.desc(), Listing.price.asc().nulls_last())
             elif sort_by == "price_desc":
-                query = query.order_by(Listing.price.desc().nulls_last())
+                query = query.order_by(is_promoted.desc(), Listing.price.desc().nulls_last())
             elif sort_by == "popular":
-                query = query.order_by(Listing.views_count.desc())
+                query = query.order_by(is_promoted.desc(), Listing.views_count.desc())
 
             # Pagination
             offset = (page - 1) * page_size
@@ -251,6 +269,7 @@ class ListingService:
                 "favorites_count": l.favorites_count,
                 "created_at": l.created_at.isoformat() if l.created_at else None,
                 "updated_at": l.updated_at.isoformat() if l.updated_at else None,
+                "promoted_until": l.promoted_until.isoformat() if l.promoted_until else None,
                 "images": [
                     {
                         "id": str(img.id),

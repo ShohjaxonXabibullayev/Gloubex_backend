@@ -28,19 +28,42 @@ def setup_cors(app):
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """Log all incoming requests with timing information."""
 
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
     async def dispatch(self, request: Request, call_next):
+        # 1. Size Limit Check (10MB)
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > 10 * 1024 * 1024:
+                    return Response(
+                        content="Payload Too Large. Maximum allowed size is 10MB.",
+                        status_code=413
+                    )
+            except ValueError:
+                pass
+
         start_time = time.time()
-
         response = await call_next(request)
-
         process_time = (time.time() - start_time) * 1000  # ms
+
         logger.info(
             f"{request.method} {request.url.path} "
             f"- {response.status_code} "
             f"- {process_time:.1f}ms"
         )
 
+        # 2. Inject Security Headers
         response.headers["X-Process-Time"] = f"{process_time:.1f}ms"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        
         return response
 
 
@@ -54,6 +77,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self.requests_per_minute = requests_per_minute
         self.requests: dict[str, list[float]] = defaultdict(list)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
 
     def _get_client_ip(self, request: Request) -> str:
         forwarded = request.headers.get("X-Forwarded-For")

@@ -27,6 +27,7 @@ from app.modules.auth.schemas import (
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     ResetPasswordRequest,
+    ChangePasswordRequest,
 )
 
 logger = logging.getLogger(__name__)
@@ -231,6 +232,28 @@ class AuthService:
         logger.info(f"Password reset completed for user: {user_id}")
 
         return {"message": "Parol muvaffaqiyatli yangilandi. Tizimga kiring."}
+
+    async def change_password(self, user: User, data: ChangePasswordRequest) -> dict:
+        """Change user password after verifying current password."""
+        if not user.hashed_password:
+            raise BadRequestException(
+                detail="Sizda hali parol o'rnatilmagan (Google yoki Apple orqali kirgan bo'lishingiz mumkin).",
+                error_code="PASSWORD_NOT_SET",
+            )
+
+        # Verify current password
+        if not verify_password(data.current_password, user.hashed_password):
+            raise BadRequestException(
+                detail="Joriy parol noto'g'ri.",
+                error_code="INCORRECT_CURRENT_PASSWORD",
+            )
+
+        # Update to new password
+        user.hashed_password = hash_password(data.new_password)
+        await self.db.flush()
+
+        logger.info(f"Password changed for user: {user.id}")
+        return {"message": "Parol muvaffaqiyatli o'zgartirildi."}
 
     async def send_otp(self, phone: str) -> dict:
         """Send OTP code to phone number.

@@ -45,3 +45,11 @@ httpx==0.28.1
 # Utils
 phonenumbers==9.0.2
 python-slugify==8.0.4
+
+# Firebase
+firebase-admin==6.5.0
+
+# Admin
+sqladmin==0.16.1
+itsdangerous==2.2.0
+

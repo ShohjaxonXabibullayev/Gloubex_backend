@@ -44,8 +44,9 @@ async def init_db():
 
 
 # Import all models to ensure they are registered in the SQLAlchemy metadata and mapper registry
-from app.modules.auth.models import User, Device, OTPCode
+from app.modules.auth.models import User, Device, OTPCode, Follower
 from app.modules.categories.models import Category
 from app.modules.listings.models import Listing, ListingImage, Favorite
-from app.modules.orders.models import Order, Transaction, Escrow, SellerWallet, Withdrawal
-from app.modules.chat.models import Conversation, Message, Notification, Report
+from app.modules.orders.models import Order, Transaction, Escrow, SellerWallet, Withdrawal, WalletTransaction
+from app.modules.chat.models import Conversation, Message, Report
+from app.modules.notifications.models import Notification

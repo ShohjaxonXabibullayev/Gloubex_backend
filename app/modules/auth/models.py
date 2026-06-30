@@ -48,6 +48,15 @@ class User(Base):
         nullable=False,
     )
 
+    # Verification details
+    identity_status = Column(String(20), default="unverified", nullable=False)
+    passport_series_number = Column(String(20), nullable=True)
+    pinfl = Column(String(14), nullable=True)
+    self_photo_url = Column(String(500), nullable=True)
+    verification_submitted_at = Column(DateTime(timezone=True), nullable=True)
+    verification_reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    verification_reject_reason = Column(String(500), nullable=True)
+
     # Relationships
     listings = relationship("Listing", back_populates="user", lazy="dynamic")
     devices = relationship("Device", back_populates="user", lazy="dynamic")
@@ -92,6 +101,30 @@ class OTPCode(Base):
     attempts = Column(Integer, default=0)
     is_used = Column(Boolean, default=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class Follower(Base):
+    """User followers/subscriptions model."""
+    __tablename__ = "followers"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    follower_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    followed_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     created_at = Column(
         DateTime(timezone=True),
         server_default=func.now(),
