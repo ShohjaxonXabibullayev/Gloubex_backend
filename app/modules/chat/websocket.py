@@ -98,6 +98,10 @@ async def chat_websocket_endpoint(
                     # User is not a participant
                     continue
 
+                if conv.is_blocked:
+                    # Conversation is blocked
+                    continue
+
                 other_user_id = str(conv.seller_id if conv.buyer_id == user_uuid else conv.buyer_id)
 
                 if event_type == "message":

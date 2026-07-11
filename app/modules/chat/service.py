@@ -207,3 +207,55 @@ class ChatService:
         await self.db.flush()
         await self.db.refresh(msg)
         return msg
+
+    async def delete_conversation(self, conversation_id: uuid.UUID, user_id: uuid.UUID):
+        """Delete conversation thread (participants only)."""
+        stmt = select(Conversation).where(Conversation.id == conversation_id)
+        res = await self.db.execute(stmt)
+        conv = res.scalar_one_or_none()
+        if not conv:
+            raise NotFoundException("Suhbat topilmadi.")
+        if conv.buyer_id != user_id and conv.seller_id != user_id:
+            raise ForbiddenException("Siz bu suhbat a'zosi emassiz.")
+        
+        await self.db.delete(conv)
+        await self.db.flush()
+
+    async def block_conversation(self, conversation_id: uuid.UUID, user_id: uuid.UUID) -> Conversation:
+        """Block conversation thread (participants only)."""
+        stmt = select(Conversation).where(Conversation.id == conversation_id)
+        res = await self.db.execute(stmt)
+        conv = res.scalar_one_or_none()
+        if not conv:
+            raise NotFoundException("Suhbat topilmadi.")
+        if conv.buyer_id != user_id and conv.seller_id != user_id:
+            raise ForbiddenException("Siz bu suhbat a'zosi emassiz.")
+        
+        conv.is_blocked = True
+        await self.db.flush()
+        await self.db.refresh(conv)
+        return conv
+
+    async def report_conversation(self, conversation_id: uuid.UUID, user_id: uuid.UUID, reason: str, description: Optional[str] = None):
+        """Report conversation thread/user (participants only)."""
+        stmt = select(Conversation).where(Conversation.id == conversation_id)
+        res = await self.db.execute(stmt)
+        conv = res.scalar_one_or_none()
+        if not conv:
+            raise NotFoundException("Suhbat topilmadi.")
+        if conv.buyer_id != user_id and conv.seller_id != user_id:
+            raise ForbiddenException("Siz bu suhbat a'zosi emassiz.")
+        
+        reported_user_id = conv.seller_id if conv.buyer_id == user_id else conv.buyer_id
+        
+        from app.modules.chat.models import Report
+        report = Report(
+            reporter_id=user_id,
+            listing_id=conv.listing_id,
+            reported_user_id=reported_user_id,
+            reason=reason,
+            description=description,
+            status="pending"
+        )
+        self.db.add(report)
+        await self.db.flush()

@@ -10,6 +10,7 @@ from app.modules.chat.schemas import (
     ConversationResponse,
     ConversationCreateRequest,
     MessageResponse,
+    ReportRequest,
 )
 from app.modules.chat.service import ChatService
 
@@ -79,3 +80,55 @@ async def get_messages(
         page=page,
         page_size=page_size
     )
+
+@router.delete(
+    "/{conversation_id}",
+    summary="Delete conversation",
+    description="Delete a conversation thread and its messages."
+)
+async def delete_conversation(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    service = ChatService(db)
+    await service.delete_conversation(conversation_id, current_user.id)
+    await db.commit()
+    return {"status": "success", "message": "Suhbat o'chirildi."}
+
+@router.post(
+    "/{conversation_id}/block",
+    response_model=ConversationResponse,
+    summary="Block conversation",
+    description="Block a conversation thread so no more messages can be sent."
+)
+async def block_conversation(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    service = ChatService(db)
+    conv = await service.block_conversation(conversation_id, current_user.id)
+    await db.commit()
+    return conv
+
+@router.post(
+    "/{conversation_id}/report",
+    summary="Report conversation/user",
+    description="Report a conversation or user for spam/abuse."
+)
+async def report_conversation(
+    conversation_id: uuid.UUID,
+    body: ReportRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    service = ChatService(db)
+    await service.report_conversation(
+        conversation_id=conversation_id,
+        user_id=current_user.id,
+        reason=body.reason,
+        description=body.description
+    )
+    await db.commit()
+    return {"status": "success", "message": "Shikoyat yuborildi."}

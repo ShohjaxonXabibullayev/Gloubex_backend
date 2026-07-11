@@ -43,4 +43,8 @@ class ConversationCreateRequest(BaseModel):
 
 class MessageCreateRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=5000)
+
+class ReportRequest(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=100)
+    description: Optional[str] = None
     message_type: str = "text"
