@@ -118,3 +118,70 @@ async def test_get_me_no_phone_success(client: AsyncClient, db: AsyncSession):
     data = response.json()
     assert data["first_name"] == "Jasur"
     assert data["phone"] is None
+
+
+@pytest.mark.asyncio
+async def test_get_my_stats(client: AsyncClient, db: AsyncSession, authenticated_user: tuple[User, str]):
+    user, token = authenticated_user
+    headers = {"Authorization": f"Bearer {token}"}
+
+    from app.modules.categories.models import Category
+    from app.modules.listings.models import Listing, Favorite
+    from app.modules.chat.models import Conversation
+
+    # 1. Create a category
+    cat = Category(
+        name_uz="Elektronika",
+        name_ru="Электроника",
+        slug="elektronika-stats",
+    )
+    db.add(cat)
+    await db.commit()
+    await db.refresh(cat)
+
+    # 2. Add listing
+    listing = Listing(
+        user_id=user.id,
+        category_id=cat.id,
+        title="Chevrolet Gentra",
+        description="Ideal holatda, gaz qo'yilgan.",
+        price=140000000.0,
+        status="active"
+    )
+    db.add(listing)
+    await db.flush()
+
+    # 3. Add favorite
+    fav = Favorite(user_id=user.id, listing_id=listing.id)
+    db.add(fav)
+
+    # 4. Create another user for conversation
+    other_user = User(
+        phone="+998901112244",
+        first_name="Vali",
+        last_name="Bazarov",
+        email="vali_stats@gmail.com",
+    )
+    db.add(other_user)
+    await db.commit()
+    await db.refresh(listing)
+    await db.refresh(other_user)
+
+    # 5. Create conversation
+    conv = Conversation(
+        listing_id=listing.id,
+        buyer_id=other_user.id,
+        seller_id=user.id,
+        is_blocked=False,
+    )
+    db.add(conv)
+    await db.commit()
+
+    # 6. Fetch stats
+    response = await client.get("/api/v1/users/me/stats", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["listings_count"] == 1
+    assert data["favorites_count"] == 1
+    assert data["chats_count"] == 1
+

@@ -62,11 +62,21 @@ async def get_my_stats(
     )
     unread_messages_count = unread_res.scalar() or 0
 
+    # Chats Count (number of people/conversations chatted with)
+    chats_res = await db.execute(
+        select(func.count()).select_from(Conversation).where(
+            or_(Conversation.buyer_id == current_user.id, Conversation.seller_id == current_user.id)
+        )
+    )
+    chats_count = chats_res.scalar() or 0
+
     return {
         "listings_count": listings_count,
         "favorites_count": favorites_count,
         "unread_messages_count": unread_messages_count,
+        "chats_count": chats_count,
     }
+
 
 
 @router.patch(
