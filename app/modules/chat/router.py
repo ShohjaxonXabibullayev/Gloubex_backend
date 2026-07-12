@@ -1,5 +1,5 @@
 import uuid
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 
@@ -132,3 +132,38 @@ async def report_conversation(
     )
     await db.commit()
     return {"status": "success", "message": "Shikoyat yuborildi."}
+
+
+@router.post(
+    "/upload-image",
+    summary="Upload chat image",
+    description="Upload an image attachment for chat and get public URL."
+)
+async def upload_chat_image(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    from app.core.exceptions import BadRequestException
+    from app.core.storage import storage
+    
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise BadRequestException("File must be an image.")
+
+    file_bytes = await file.read()
+    if len(file_bytes) > 10 * 1024 * 1024:
+        raise BadRequestException("Image file size must be less than 10MB.")
+
+    from app.core.image import compress_image
+    try:
+        compressed_bytes = compress_image(file_bytes, max_dimension=1200, quality=85)
+    except Exception:
+        compressed_bytes = file_bytes
+
+    image_uuid = uuid.uuid4().hex
+    filename = f"chat/{image_uuid}.jpg"
+    
+    image_url = await storage.upload_file(compressed_bytes, filename, "image/jpeg")
+    if not image_url:
+        raise BadRequestException("Failed to upload image to storage.")
+
+    return {"image_url": image_url}

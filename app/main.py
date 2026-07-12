@@ -169,6 +169,38 @@ app.include_router(notifications_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
 
 
+@app.get("/gloubex-media/{filename:path}", tags=["Media"])
+async def serve_media(filename: str):
+    """Proxy requests to MinIO/S3 storage client."""
+    from app.core.storage import storage
+    from fastapi.responses import StreamingResponse, FileResponse
+    from app.core.exceptions import NotFoundException
+    
+    # Try local fallback first
+    local_path = os.path.join("uploads", filename)
+    if os.path.exists(local_path):
+        return FileResponse(local_path)
+
+    try:
+        # Get object from MinIO/S3
+        response = storage.client.get_object(
+            Bucket=storage.bucket_name,
+            Key=filename,
+        )
+        content_type = response.get("ContentType", "application/octet-stream")
+        
+        def iterfile():
+            yield from response["Body"]
+            
+        return StreamingResponse(iterfile(), media_type=content_type)
+    except Exception as e:
+        logger.error(f"Failed to serve media file {filename}: {e}")
+        # Try local fallback as secondary
+        if os.path.exists(local_path):
+            return FileResponse(local_path)
+        raise NotFoundException("File not found")
+
+
 # Health check
 @app.get("/health", tags=["System"])
 async def health_check():
