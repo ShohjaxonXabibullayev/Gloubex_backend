@@ -641,9 +641,11 @@ class ListingService:
         """Get comments for a listing."""
         from app.modules.listings.models import ListingComment
         from sqlalchemy import desc
+        from sqlalchemy.orm import selectinload
         
         result = await self.db.execute(
             select(ListingComment)
+            .options(selectinload(ListingComment.user))
             .where(ListingComment.listing_id == listing_id)
             .order_by(desc(ListingComment.created_at))
         )
@@ -683,8 +685,11 @@ class ListingService:
         self.db.add(comment)
         await self.db.flush()
         
-        # Load user details
-        await self.db.refresh(comment, ["user"])
+        # Load user details directly to avoid lazy loading issues
+        user_result = await self.db.execute(
+            select(User).where(User.id == user_id)
+        )
+        user = user_result.scalar_one()
         
         return {
             "id": comment.id,
@@ -692,7 +697,7 @@ class ListingService:
             "user_id": comment.user_id,
             "content": comment.content,
             "created_at": comment.created_at,
-            "user_name": f"{comment.user.first_name or ''} {comment.user.last_name or ''}".strip() or comment.user.phone or "Foydalanuvchi",
-            "user_avatar": comment.user.avatar_url,
+            "user_name": f"{user.first_name or ''} {user.last_name or ''}".strip() or user.phone or "Foydalanuvchi",
+            "user_avatar": user.avatar_url,
         }
 
