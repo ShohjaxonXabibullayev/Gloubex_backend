@@ -44,6 +44,14 @@ async def lifespan(app: FastAPI):
     logger.info(f"   Debug mode: {settings.DEBUG}")
     logger.info(f"   Database: {settings.DATABASE_URL[:50]}...")
 
+    # Auto-initialize database tables (create if not exist)
+    try:
+        from app.database import init_db
+        await init_db()
+        logger.info("   Database tables initialized successfully.")
+    except Exception as e:
+        logger.warning(f"   Database table initialization failed: {e}")
+
     # Initialize Sentry
     if settings.SENTRY_DSN:
         import sentry_sdk

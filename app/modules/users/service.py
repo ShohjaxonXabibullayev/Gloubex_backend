@@ -263,3 +263,65 @@ class UserService:
             return True
         return False
 
+    async def rate_seller(
+        self,
+        seller_id: uuid.UUID,
+        rater_id: uuid.UUID,
+        rating_val: float,
+        feedback: Optional[str] = None,
+    ) -> dict:
+        """Rate a seller/user and update their overall rating stats."""
+        from app.modules.auth.models import SellerRating
+        
+        if seller_id == rater_id:
+            raise BadRequestException("You cannot rate yourself")
+
+        # Verify seller exists
+        seller = await self.get_user_by_id(seller_id)
+        if not seller:
+            raise NotFoundException("Seller not found")
+
+        # Check if already rated
+        stmt = select(SellerRating).where(
+            and_(
+                SellerRating.seller_id == seller_id,
+                SellerRating.rater_id == rater_id,
+            )
+        )
+        res = await self.db.execute(stmt)
+        existing_rating = res.scalar_one_or_none()
+
+        if existing_rating:
+            existing_rating.rating = rating_val
+            existing_rating.feedback = feedback
+        else:
+            new_rating = SellerRating(
+                seller_id=seller_id,
+                rater_id=rater_id,
+                rating=rating_val,
+                feedback=feedback,
+            )
+            self.db.add(new_rating)
+        
+        await self.db.flush()
+
+        # Recalculate average rating
+        ratings_res = await self.db.execute(
+            select(
+                func.avg(SellerRating.rating),
+                func.count(SellerRating.id)
+            ).where(SellerRating.seller_id == seller_id)
+        )
+        avg_rating, count = ratings_res.first()
+
+        seller.rating = float(avg_rating or 0.0)
+        seller.reviews_count = int(count or 0)
+        await self.db.flush()
+
+        return {
+            "seller_id": str(seller_id),
+            "rating": seller.rating,
+            "reviews_count": seller.reviews_count,
+        }
+
+

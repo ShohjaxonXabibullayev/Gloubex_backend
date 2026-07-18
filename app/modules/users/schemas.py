@@ -7,4 +7,9 @@ class DeviceRegisterRequest(BaseModel):
     device_type: str = Field(..., description="Device OS type (ios or android)")
     device_info: Optional[str] = Field(None, description="Optional extra info about device model/OS version")
 
-__all__ = ["UserResponse", "UserUpdateRequest", "DeviceRegisterRequest"]
+class RateSellerRequest(BaseModel):
+    rating: float = Field(..., ge=1.0, le=5.0)
+    feedback: Optional[str] = None
+
+__all__ = ["UserResponse", "UserUpdateRequest", "DeviceRegisterRequest", "RateSellerRequest"]
+

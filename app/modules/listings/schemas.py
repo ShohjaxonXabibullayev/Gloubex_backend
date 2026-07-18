@@ -116,3 +116,22 @@ class ListingListResponse(BaseModel):
     promoted_until: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
+
+
+class ListingCommentCreateRequest(BaseModel):
+    """Request to create a listing comment."""
+    content: str = Field(..., min_length=1, max_length=1000)
+
+
+class ListingCommentResponse(BaseModel):
+    """Listing comment response."""
+    id: uuid.UUID
+    listing_id: uuid.UUID
+    user_id: uuid.UUID
+    content: str
+    created_at: datetime
+    user_name: Optional[str] = None
+    user_avatar: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+

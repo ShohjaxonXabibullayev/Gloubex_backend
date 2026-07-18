@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
-from app.modules.users.schemas import UserResponse, UserUpdateRequest, DeviceRegisterRequest
+from app.modules.users.schemas import UserResponse, UserUpdateRequest, DeviceRegisterRequest, RateSellerRequest
 from app.modules.users.service import UserService
 from app.core.exceptions import NotFoundException, BadRequestException
 
@@ -306,4 +306,25 @@ async def unregister_device_token(
     if not success:
         raise NotFoundException("Device token not found.")
     return {"success": True, "message": "Device token unregistered successfully"}
+
+
+@router.post(
+    "/{user_id}/rate",
+    summary="Rate a seller",
+    description="Rate a seller from 1 to 5 stars.",
+)
+async def rate_seller_endpoint(
+    user_id: uuid.UUID,
+    request: RateSellerRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    service = UserService(db)
+    return await service.rate_seller(
+        seller_id=user_id,
+        rater_id=current_user.id,
+        rating_val=request.rating,
+        feedback=request.feedback,
+    )
+
 

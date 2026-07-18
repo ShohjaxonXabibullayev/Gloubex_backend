@@ -636,3 +636,63 @@ class ListingService:
             await search_service.index_listing(listing)
         except Exception as e:
             logger.warning(f"Failed to index listing on image deletion: {e}")
+
+    async def get_comments(self, listing_id: UUID) -> list:
+        """Get comments for a listing."""
+        from app.modules.listings.models import ListingComment
+        from sqlalchemy import desc
+        
+        result = await self.db.execute(
+            select(ListingComment)
+            .where(ListingComment.listing_id == listing_id)
+            .order_by(desc(ListingComment.created_at))
+        )
+        comments = result.scalars().all()
+        
+        # Build responses with user details
+        responses = []
+        for c in comments:
+            responses.append({
+                "id": c.id,
+                "listing_id": c.listing_id,
+                "user_id": c.user_id,
+                "content": c.content,
+                "created_at": c.created_at,
+                "user_name": f"{c.user.first_name or ''} {c.user.last_name or ''}".strip() or c.user.phone or "Foydalanuvchi",
+                "user_avatar": c.user.avatar_url,
+            })
+        return responses
+
+    async def create_comment(self, listing_id: UUID, user_id: UUID, content: str) -> dict:
+        """Create a comment on a listing."""
+        from app.modules.listings.models import ListingComment
+        
+        # Verify listing exists
+        result = await self.db.execute(
+            select(Listing).where(Listing.id == listing_id)
+        )
+        listing = result.scalar_one_or_none()
+        if not listing:
+            raise NotFoundException("Listing not found")
+            
+        comment = ListingComment(
+            listing_id=listing_id,
+            user_id=user_id,
+            content=content,
+        )
+        self.db.add(comment)
+        await self.db.flush()
+        
+        # Load user details
+        await self.db.refresh(comment, ["user"])
+        
+        return {
+            "id": comment.id,
+            "listing_id": comment.listing_id,
+            "user_id": comment.user_id,
+            "content": comment.content,
+            "created_at": comment.created_at,
+            "user_name": f"{comment.user.first_name or ''} {comment.user.last_name or ''}".strip() or comment.user.phone or "Foydalanuvchi",
+            "user_avatar": comment.user.avatar_url,
+        }
+

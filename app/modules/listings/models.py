@@ -71,6 +71,11 @@ class Listing(Base):
         cascade="all, delete-orphan",
         order_by="ListingImage.sort_order",
     )
+    comments = relationship(
+        "ListingComment",
+        back_populates="listing",
+        cascade="all, delete-orphan",
+    )
 
     def __repr__(self):
         return f"<Listing {self.title[:30]}>"
@@ -121,3 +126,33 @@ class Favorite(Base):
         # Unique constraint: one favorite per user per listing
         {"sqlite_autoincrement": True},
     )
+
+
+class ListingComment(Base):
+    """User comments on a listing."""
+    __tablename__ = "listing_comments"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    listing_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("listings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    content = Column(Text, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    # Relationships
+    listing = relationship("Listing", back_populates="comments")
+    user = relationship("User", lazy="selectin")
+

@@ -15,6 +15,8 @@ from app.modules.listings.schemas import (
     ListingUpdateRequest,
     ListingResponse,
     ListingImageResponse,
+    ListingCommentCreateRequest,
+    ListingCommentResponse,
 )
 
 router = APIRouter(prefix="/listings", tags=["Listings"])
@@ -312,3 +314,38 @@ async def delete_listing_image(
         user_id=current_user.id,
     )
     return APIResponse(message="Image deleted successfully")
+
+
+@router.get(
+    "/{listing_id}/comments",
+    response_model=List[ListingCommentResponse],
+    summary="Get listing comments",
+    description="Retrieve a list of comments for a specific listing.",
+)
+async def get_listing_comments(
+    listing_id: UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    service = ListingService(db)
+    return await service.get_comments(listing_id=listing_id)
+
+
+@router.post(
+    "/{listing_id}/comments",
+    response_model=ListingCommentResponse,
+    summary="Add comment to listing",
+    description="Add a new comment/review to a listing.",
+)
+async def add_listing_comment(
+    listing_id: UUID,
+    request: ListingCommentCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    service = ListingService(db)
+    return await service.create_comment(
+        listing_id=listing_id,
+        user_id=current_user.id,
+        content=request.content,
+    )
+
