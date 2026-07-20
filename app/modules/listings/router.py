@@ -116,6 +116,8 @@ async def get_listing(
         "region": listing.region,
         "city": listing.city,
         "contact_type": listing.contact_type,
+        "contact_phone": getattr(listing, 'contact_phone', None),
+        "seller_phone": getattr(listing, 'contact_phone', None) or (seller.phone if seller else None),
         "views_count": listing.views_count,
         "favorites_count": listing.favorites_count,
         "images": [

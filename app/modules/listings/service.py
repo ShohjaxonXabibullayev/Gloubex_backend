@@ -48,6 +48,7 @@ class ListingService:
             region=data.region,
             city=data.city,
             contact_type=data.contact_type,
+            contact_phone=data.contact_phone,
             attributes=data.attributes,
             status="active",  # Auto-approve for MVP; change to "pending" later
         )

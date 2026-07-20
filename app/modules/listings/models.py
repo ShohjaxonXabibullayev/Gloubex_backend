@@ -45,6 +45,7 @@ class Listing(Base):
     region = Column(String(100), nullable=True)
     city = Column(String(100), nullable=True)
     contact_type = Column(String(20), default="both")  # chat, phone, both
+    contact_phone = Column(String(20), nullable=True)
     views_count = Column(Integer, default=0)
     favorites_count = Column(Integer, default=0)
     created_at = Column(

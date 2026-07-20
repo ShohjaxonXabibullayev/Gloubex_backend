@@ -34,6 +34,7 @@ class ListingCreateRequest(BaseModel):
     region: Optional[str] = Field(None, max_length=100)
     city: Optional[str] = Field(None, max_length=100)
     contact_type: str = Field(default="both", pattern=r"^(chat|phone|both)$")
+    contact_phone: Optional[str] = Field(None, max_length=20)
     attributes: Optional[dict] = None
 
 
@@ -51,6 +52,7 @@ class ListingUpdateRequest(BaseModel):
     region: Optional[str] = Field(None, max_length=100)
     city: Optional[str] = Field(None, max_length=100)
     contact_type: Optional[str] = Field(None, pattern=r"^(chat|phone|both)$")
+    contact_phone: Optional[str] = Field(None, max_length=20)
     attributes: Optional[dict] = None
 
 
@@ -82,6 +84,7 @@ class ListingResponse(BaseModel):
     region: Optional[str] = None
     city: Optional[str] = None
     contact_type: str = "both"
+    contact_phone: Optional[str] = None
     views_count: int = 0
     favorites_count: int = 0
     images: List[ListingImageResponse] = []
@@ -91,6 +94,7 @@ class ListingResponse(BaseModel):
     seller_name: Optional[str] = None
     seller_avatar: Optional[str] = None
     seller_rating: Optional[float] = None
+    seller_phone: Optional[str] = None
     is_favorited: bool = False
     promoted_until: Optional[datetime] = None
     attributes: Optional[dict] = None
