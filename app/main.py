@@ -197,10 +197,16 @@ async def serve_media(filename: str):
         )
         content_type = response.get("ContentType", "application/octet-stream")
         
-        def iterfile():
-            yield from response["Body"]
-            
-        return StreamingResponse(iterfile(), media_type=content_type)
+        from fastapi.responses import Response
+        content = response["Body"].read()
+        return Response(
+            content=content,
+            media_type=content_type,
+            headers={
+                "Content-Length": str(len(content)),
+                "Cache-Control": "public, max-age=31536000, immutable",
+            }
+        )
     except Exception as e:
         logger.error(f"Failed to serve media file {filename}: {e}")
         # Try local fallback as secondary
