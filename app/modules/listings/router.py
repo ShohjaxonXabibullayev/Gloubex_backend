@@ -151,11 +151,16 @@ async def create_listing(
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new listing."""
+    import logging
+    logger = logging.getLogger("listings.router")
+    logger.info(f"[CREATE-LISTING] Received contact_phone={data.contact_phone!r} from user={current_user.id}")
+    logger.info(f"[CREATE-LISTING] Full data: {data.model_dump()}")
     service = ListingService(db)
     listing = await service.create_listing(
         user_id=current_user.id,
         data=data,
     )
+    logger.info(f"[CREATE-LISTING] Saved listing {listing.id}, contact_phone in DB={listing.contact_phone!r}")
     return {
         "id": str(listing.id),
         "status": listing.status,
