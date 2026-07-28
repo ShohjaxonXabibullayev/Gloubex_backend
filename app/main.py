@@ -3,7 +3,7 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
@@ -226,6 +226,164 @@ async def health_check():
     }
 
 
+@app.get("/privacy-policy", response_class=HTMLResponse, tags=["Legal"])
+@app.get("/privacy", response_class=HTMLResponse, tags=["Legal"])
+async def privacy_policy():
+    """Serve official Privacy Policy for Gloubex (Google Play compliant)."""
+    return """<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy - Gloubex</title>
+    <style>
+        :root {
+            --primary: #4F46E5;
+            --text-dark: #1F2937;
+            --text-muted: #4B5563;
+            --bg-light: #F9FAFB;
+            --card-bg: #FFFFFF;
+            --border: #E5E7EB;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            line-height: 1.6;
+            color: var(--text-dark);
+            background-color: var(--bg-light);
+            margin: 0;
+            padding: 0;
+        }
+        .header {
+            background: linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%);
+            color: white;
+            padding: 40px 20px;
+            text-align: center;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 2.2rem;
+            font-weight: 800;
+        }
+        .header p {
+            margin-top: 10px;
+            opacity: 0.9;
+            font-size: 1rem;
+        }
+        .container {
+            max-width: 860px;
+            margin: -30px auto 50px auto;
+            padding: 0 20px;
+        }
+        .content-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 40px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);
+            border: 1px solid var(--border);
+        }
+        h2 {
+            color: var(--primary);
+            font-size: 1.4rem;
+            margin-top: 30px;
+            margin-bottom: 12px;
+            padding-bottom: 6px;
+            border-bottom: 2px solid #EEF2FF;
+        }
+        p, li {
+            color: var(--text-muted);
+            font-size: 1.02rem;
+        }
+        ul {
+            padding-left: 20px;
+        }
+        li {
+            margin-bottom: 8px;
+        }
+        .contact-box {
+            background: #F3F4F6;
+            border-left: 4px solid var(--primary);
+            padding: 16px 20px;
+            border-radius: 8px;
+            margin-top: 30px;
+        }
+        .footer {
+            text-align: center;
+            padding: 30px 20px;
+            color: #9CA3AF;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>Gloubex - Privacy Policy</h1>
+        <p>Last updated: July 28, 2026</p>
+    </div>
+
+    <div class="container">
+        <div class="content-card">
+            <p>Welcome to <strong>Gloubex</strong>. We respect your privacy and are committed to protecting the personal data of our users. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our mobile application and related services.</p>
+
+            <h2>1. Information We Collect</h2>
+            <p>We collect information to provide better services to all our users. The types of information we collect include:</p>
+            <ul>
+                <li><strong>Account Information:</strong> When you register, we collect your phone number, first name, last name, and optional profile picture/avatar.</li>
+                <li><strong>Listing Data & Media:</strong> Information about items you offer or search for, including titles, descriptions, prices, location, and photos uploaded to our cloud storage.</li>
+                <li><strong>Location Data:</strong> With your permission, we collect precise or approximate location data (city, region, coordinates) to help you discover local marketplace listings and sort products by distance.</li>
+                <li><strong>Usage & Device Information:</strong> Device model, operating system version, unique device identifiers, and push notification tokens (Firebase Cloud Messaging).</li>
+                <li><strong>Chat & Communication:</strong> Messages exchanged between buyers and sellers within the app for trade negotiations.</li>
+            </ul>
+
+            <h2>2. How We Use Your Information</h2>
+            <p>We use the collected information for the following purposes:</p>
+            <ul>
+                <li>To create and manage user accounts and provide marketplace authentication.</li>
+                <li>To enable posting, browsing, searching, and managing buy/sell listings.</li>
+                <li>To display buyer/seller contact details (such as contact phone numbers) to facilitate direct trades.</li>
+                <li>To deliver instant chat messages and push notifications regarding your listings or account activities.</li>
+                <li>To detect, prevent, and address technical issues, fraud, or policy violations.</li>
+            </ul>
+
+            <h2>3. Data Sharing & Protection</h2>
+            <p>We do not sell, rent, or trade your personal information to third parties. We share data only in the following limited circumstances:</p>
+            <ul>
+                <li><strong>Public Marketplace View:</strong> Information included in public listings (title, photo, price, city, phone number) is visible to other registered users of Gloubex.</li>
+                <li><strong>Service Providers:</strong> Secure infrastructure providers (Firebase Cloud Messaging for push alerts, Google Maps for location rendering, MinIO/S3 for media hosting).</li>
+                <li><strong>Legal Requirements:</strong> If required by law, subpoena, or government request to protect rights, property, or safety.</li>
+            </ul>
+
+            <h2>4. Data Retention & Account Deletion</h2>
+            <p>We retain your personal data for as long as your account remains active or as needed to provide our services. You have the right to request deletion of your account and associated personal data at any time.</p>
+            <p>To request data or account deletion, you may use the in-app delete option under <em>Profile &gt; Account Settings</em> or contact our privacy support team at <strong>support@gloubex.uz</strong>.</p>
+
+            <h2>5. Children's Privacy</h2>
+            <p>Gloubex is not intended for use by children under the age of 13. We do not knowingly collect personal data from children under 13. If we become aware that a child under 13 has provided us with personal information, we take immediate steps to delete such data.</p>
+
+            <h2>6. Security</h2>
+            <p>We implement industry-standard administrative, technical, and physical security measures, including SSL/TLS encryption in transit and secure database storage, to protect your personal data against unauthorized access, loss, or alteration.</p>
+
+            <h2>7. Changes to This Privacy Policy</h2>
+            <p>We may update our Privacy Policy from time to time. We will notify you of any changes by posting the new Privacy Policy on this page and updating the "Last updated" date.</p>
+
+            <div class="contact-box">
+                <strong style="color: var(--text-dark);">Contact Us</strong><br>
+                If you have any questions or suggestions about our Privacy Policy, do not hesitate to contact us:<br>
+                Email: <strong>support@gloubex.uz</strong><br>
+                Developer: <strong>Shohjaxon Xabibullayev</strong><br>
+                Website: <a href="https://gloubex.uz" style="color: var(--primary);">https://gloubex.uz</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">
+        &copy; 2026 Gloubex. All rights reserved.
+    </div>
+
+</body>
+</html>"""
+
+
 @app.get("/", tags=["System"])
 async def root():
     """Root endpoint — API information."""
@@ -235,3 +393,4 @@ async def root():
         "description": "Everything. Everywhere. One AI.",
         "docs": "/docs" if settings.DEBUG else "Disabled in production",
     }
+
