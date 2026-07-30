@@ -145,28 +145,20 @@ class ListingService:
                 )
                 if search_result is not None:
                     total, matched_ids = search_result
-                    if not matched_ids:
-                        return {
-                            "items": [],
-                            "total": 0,
-                            "page": page,
-                            "page_size": page_size,
-                            "total_pages": 0,
-                        }
-                    
-                    # Fetch database entities preserving Meilisearch sort order
-                    order_by_clause = case(
-                        {val: i for i, val in enumerate(matched_ids)},
-                        value=Listing.id
-                    )
-                    query = (
-                        select(Listing)
-                        .options(selectinload(Listing.images))
-                        .where(Listing.id.in_(matched_ids))
-                        .order_by(order_by_clause)
-                    )
-                    result = await self.db.execute(query)
-                    listings = result.scalars().all()
+                    if matched_ids:
+                        # Fetch database entities preserving Meilisearch sort order
+                        order_by_clause = case(
+                            {val: i for i, val in enumerate(matched_ids)},
+                            value=Listing.id
+                        )
+                        query = (
+                            select(Listing)
+                            .options(selectinload(Listing.images))
+                            .where(Listing.id.in_(matched_ids))
+                            .order_by(order_by_clause)
+                        )
+                        result = await self.db.execute(query)
+                        listings = result.scalars().all()
             except Exception as e:
                 logger.error(f"Search fallback triggered due to error: {e}")
 
