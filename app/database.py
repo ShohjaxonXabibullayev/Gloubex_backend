@@ -37,10 +37,29 @@ async def get_db() -> AsyncSession:
             await session.close()
 
 
+from sqlalchemy import text
+
 async def init_db():
-    """Create all tables (for development only)."""
+    """Create all tables and auto-verify missing columns."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        
+        alter_statements = [
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(100);",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS market VARCHAR(100);",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_number VARCHAR(50);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS country VARCHAR(100);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS market VARCHAR(100);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS shop_number VARCHAR(50);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS contact_phone VARCHAR(20);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS video_url VARCHAR(500);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS promoted_until TIMESTAMP WITH TIME ZONE;",
+        ]
+        for stmt in alter_statements:
+            try:
+                await conn.execute(text(stmt))
+            except Exception:
+                pass
 
 
 # Import all models to ensure they are registered in the SQLAlchemy metadata and mapper registry
