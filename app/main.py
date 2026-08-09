@@ -50,8 +50,12 @@ async def lifespan(app: FastAPI):
         from app.database import init_db
         await init_db()
         logger.info("   Database tables initialized successfully.")
+
+        from app.modules.categories.seed import seed_categories
+        await seed_categories()
+        logger.info("   Categories checked/seeded successfully.")
     except Exception as e:
-        logger.warning(f"   Database table initialization failed: {e}")
+        logger.warning(f"   Database table initialization / category seeding failed: {e}")
 
     # Initialize Sentry
     if settings.SENTRY_DSN:
