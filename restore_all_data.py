@@ -9,7 +9,7 @@ from app.modules.categories.models import Category
 from app.modules.categories.seed import seed_categories
 from app.modules.listings.models import Listing, ListingImage
 from app.core.search import search_service
-from app.core.security import get_password_hash
+from app.core.security import hash_password
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -114,7 +114,7 @@ async def restore_all():
         if not user:
             user = User(
                 phone_number="+998901234567",
-                hashed_password=get_password_hash("password123"),
+                hashed_password=hash_password("password123"),
                 full_name="Rasmiy Sotuvchi",
                 role="seller",
                 is_active=True,
