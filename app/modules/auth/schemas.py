@@ -97,6 +97,9 @@ class UserResponse(BaseModel):
     avatar_url: Optional[str] = None
     region: Optional[str] = None
     city: Optional[str] = None
+    country: Optional[str] = None
+    market: Optional[str] = None
+    shop_number: Optional[str] = None
     rating: float = 0.0
     reviews_count: int = 0
     is_verified: bool = False
@@ -113,6 +116,9 @@ class UserUpdateRequest(BaseModel):
     phone: Optional[str] = Field(None, max_length=20)
     region: Optional[str] = Field(None, max_length=100)
     city: Optional[str] = Field(None, max_length=100)
+    country: Optional[str] = Field(None, max_length=100)
+    market: Optional[str] = Field(None, max_length=100)
+    shop_number: Optional[str] = Field(None, max_length=50)
 
 
 class GoogleAuthRequest(BaseModel):

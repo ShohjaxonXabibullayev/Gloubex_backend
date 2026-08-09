@@ -35,6 +35,7 @@ async def list_listings(
     max_price: Optional[float] = Query(None, ge=0),
     condition: Optional[str] = Query(None, pattern=r"^(new|used|excellent)$"),
     region: Optional[str] = Query(None),
+    market: Optional[str] = Query(None),
     sort_by: str = Query("newest", pattern=r"^(newest|price_asc|price_desc|popular)$"),
     q: Optional[str] = Query(None, min_length=2, max_length=100),
     current_user: Optional[User] = Depends(get_optional_user),
@@ -51,6 +52,7 @@ async def list_listings(
         max_price=max_price,
         condition=condition,
         region=region,
+        market=market,
         sort_by=sort_by,
         search_query=q,
         viewer_id=viewer_id,
@@ -115,6 +117,9 @@ async def get_listing(
         "longitude": listing.longitude,
         "region": listing.region,
         "city": listing.city,
+        "country": getattr(listing, 'country', None),
+        "market": getattr(listing, 'market', None),
+        "shop_number": getattr(listing, 'shop_number', None),
         "contact_type": listing.contact_type,
         "contact_phone": getattr(listing, 'contact_phone', None),
         "seller_phone": getattr(listing, 'contact_phone', None) or (seller.phone if seller else None),
@@ -132,6 +137,9 @@ async def get_listing(
         ],
         "created_at": listing.created_at.isoformat(),
         "updated_at": listing.updated_at.isoformat(),
+        "promoted_until": listing.promoted_until.isoformat() if listing.promoted_until else None,
+        "is_promoted": bool(listing.promoted_until and (listing.promoted_until.tzinfo is None and listing.promoted_until > datetime.now() or listing.promoted_until > datetime.now(timezone.utc))),
+        "is_top": bool(listing.promoted_until and (listing.promoted_until.tzinfo is None and listing.promoted_until > datetime.now() or listing.promoted_until > datetime.now(timezone.utc))),
         "seller_name": f"{seller.first_name} {seller.last_name or ''}".strip() if seller else None,
         "seller_avatar": seller.avatar_url if seller else None,
         "seller_rating": seller.rating if seller else None,
@@ -300,6 +308,41 @@ async def upload_listing_image(
         file_bytes=file_bytes,
         filename=file.filename or "image.jpg",
     )
+
+
+@router.post(
+    "/{listing_id}/video",
+    summary="Upload listing video",
+    description="Upload a product video for a listing.",
+)
+async def upload_listing_video(
+    listing_id: UUID,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Upload a video for the listing."""
+    file_bytes = await file.read()
+    if len(file_bytes) > 50 * 1024 * 1024:
+        from app.core.exceptions import BadRequestException
+        raise BadRequestException("Video file size must be less than 50MB.")
+
+    ext = "mp4"
+    if file.filename and "." in file.filename:
+        ext = file.filename.rsplit(".", 1)[1].lower()
+
+    filename = f"listings/{listing_id}/video_{uuid.uuid4().hex[:8]}.{ext}"
+    from app.core.storage import storage
+    video_url = await storage.upload_file(file_bytes, filename, file.content_type or "video/mp4")
+
+    service = ListingService(db)
+    await service.update_listing_video(
+        listing_id=listing_id,
+        user_id=current_user.id,
+        video_url=video_url,
+    )
+    await db.commit()
+    return {"video_url": video_url, "message": "Video uploaded successfully"}
 
 
 @router.delete(

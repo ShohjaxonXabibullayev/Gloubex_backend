@@ -33,7 +33,12 @@ class ListingService:
         user_id: UUID,
         data: ListingCreateRequest,
     ) -> Listing:
-        """Create a new listing (status = pending for moderation)."""
+        promoted_until = None
+        if getattr(data, "promoted_plan_id", None):
+            days_map = {"3_days": 3, "7_days": 7, "15_days": 15, "30_days": 30}
+            d = days_map.get(data.promoted_plan_id, 3)
+            promoted_until = datetime.now(timezone.utc) + timedelta(days=d)
+
         listing = Listing(
             user_id=user_id,
             category_id=data.category_id,
@@ -47,9 +52,13 @@ class ListingService:
             longitude=data.longitude,
             region=data.region,
             city=data.city,
+            country=data.country,
+            market=data.market,
+            shop_number=data.shop_number,
             contact_type=data.contact_type,
             contact_phone=data.contact_phone,
             attributes=data.attributes,
+            promoted_until=promoted_until,
             status="active",  # Auto-approve for MVP; change to "pending" later
         )
         self.db.add(listing)
@@ -120,6 +129,7 @@ class ListingService:
         max_price: Optional[float] = None,
         condition: Optional[str] = None,
         region: Optional[str] = None,
+        market: Optional[str] = None,
         sort_by: str = "newest",
         search_query: Optional[str] = None,
         viewer_id: Optional[UUID] = None,
@@ -189,7 +199,16 @@ class ListingService:
             if condition:
                 query = query.where(Listing.condition == condition)
             if region:
-                query = query.where(Listing.region == region)
+                clean_region = region.replace(" sh.", "").replace(" vil.", "").strip()
+                query = query.where(
+                    or_(
+                        Listing.region.ilike(f"%{clean_region}%"),
+                        Listing.city.ilike(f"%{clean_region}%"),
+                        Listing.location.ilike(f"%{clean_region}%")
+                    )
+                )
+            if market:
+                query = query.where(Listing.market.ilike(f"%{market}%"))
             if search_query:
                 query = query.where(
                     or_(
@@ -258,12 +277,17 @@ class ListingService:
                 "longitude": l.longitude,
                 "region": l.region,
                 "city": l.city,
+                "country": getattr(l, "country", None),
+                "market": getattr(l, "market", None),
+                "shop_number": getattr(l, "shop_number", None),
                 "contact_type": l.contact_type,
+                "video_url": l.video_url,
                 "views_count": l.views_count,
                 "favorites_count": l.favorites_count,
                 "created_at": l.created_at.isoformat() if l.created_at else None,
-                "updated_at": l.updated_at.isoformat() if l.updated_at else None,
                 "promoted_until": l.promoted_until.isoformat() if l.promoted_until else None,
+                "is_promoted": bool(l.promoted_until and (l.promoted_until.tzinfo is None and l.promoted_until > datetime.now() or l.promoted_until > datetime.now(timezone.utc))),
+                "is_top": bool(l.promoted_until and (l.promoted_until.tzinfo is None and l.promoted_until > datetime.now() or l.promoted_until > datetime.now(timezone.utc))),
                 "attributes": l.attributes,
                 "images": [
                     {
@@ -576,6 +600,33 @@ class ListingService:
             logger.warning(f"Failed to index listing on image upload: {e}")
 
         return image
+
+    async def update_listing_video(
+        self,
+        listing_id: UUID,
+        user_id: UUID,
+        video_url: str,
+    ) -> Listing:
+        """Update a listing's video_url (only by owner)."""
+        result = await self.db.execute(
+            select(Listing).where(Listing.id == listing_id)
+        )
+        listing = result.scalar_one_or_none()
+        if not listing:
+            raise NotFoundException("Listing not found")
+        if listing.user_id != user_id:
+            raise ForbiddenException("You can only edit your own listings")
+
+        listing.video_url = video_url
+        await self.db.flush()
+
+        try:
+            from app.core.search import search_service
+            await search_service.index_listing(listing)
+        except Exception as e:
+            logger.warning(f"Failed to index listing on video upload: {e}")
+
+        return listing
 
     async def delete_image(self, listing_id: UUID, image_id: UUID, user_id: UUID):
         """Delete a listing image."""

@@ -63,7 +63,6 @@ async def initiate_topup(
 
 @router.post(
     "/listings/{listing_id}/promote",
-    response_model=ListingResponse,
     summary="Promote listing",
     description="Purchase promotion/reklama plan for the specified listing using wallet balance."
 )
@@ -79,7 +78,23 @@ async def promote_listing(
         listing_id=listing_id,
         plan_id=request.plan_id
     )
-    return listing
+    await db.commit()
+
+    from datetime import datetime, timezone
+    is_promoted = bool(
+        listing.promoted_until and (
+            (listing.promoted_until.tzinfo is None and listing.promoted_until > datetime.now()) or
+            listing.promoted_until > datetime.now(timezone.utc)
+        )
+    )
+    return {
+        "id": str(listing.id),
+        "title": listing.title,
+        "promoted_until": listing.promoted_until.isoformat() if listing.promoted_until else None,
+        "is_promoted": is_promoted,
+        "is_top": is_promoted,
+        "message": "E'lon muvaffaqiyatli TOP ga chiqarildi!"
+    }
 
 @router.post(
     "/payments/payme/callback",

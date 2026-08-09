@@ -39,10 +39,12 @@ class ConversationResponse(BaseModel):
         from_attributes = True
 
 class ConversationCreateRequest(BaseModel):
-    listing_id: uuid.UUID
+    listing_id: Optional[uuid.UUID] = None
+    participant_id: Optional[uuid.UUID] = None
 
 class MessageCreateRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=5000)
+    message_type: str = "text"
 
 class ReportRequest(BaseModel):
     reason: str = Field(..., min_length=1, max_length=100)

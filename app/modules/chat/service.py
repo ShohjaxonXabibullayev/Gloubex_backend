@@ -18,35 +18,58 @@ class ChatService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def get_or_create_conversation(self, buyer_id: uuid.UUID, listing_id: uuid.UUID) -> Conversation:
+    async def get_or_create_conversation(
+        self,
+        buyer_id: uuid.UUID,
+        listing_id: Optional[uuid.UUID] = None,
+        participant_id: Optional[uuid.UUID] = None,
+    ) -> Conversation:
         """Get an existing conversation thread or create a new one."""
-        # 1. Fetch listing details to identify the seller
-        stmt = select(Listing).where(Listing.id == listing_id)
-        res = await self.db.execute(stmt)
-        listing = res.scalar_one_or_none()
-        if not listing:
-            raise NotFoundException("E'lon topilmadi.")
+        seller_id = None
 
-        if listing.user_id == buyer_id:
-            raise BadRequestException("O'z e'loningiz bo'yicha suhbat boshlay olmaysiz.")
+        if listing_id:
+            stmt = select(Listing).where(Listing.id == listing_id)
+            res = await self.db.execute(stmt)
+            listing = res.scalar_one_or_none()
+            if not listing:
+                raise NotFoundException("E'lon topilmadi.")
 
-        # 2. Check if a conversation thread already exists
-        stmt = select(Conversation).where(
-            and_(
-                Conversation.listing_id == listing_id,
-                Conversation.buyer_id == buyer_id,
-                Conversation.seller_id == listing.user_id
+            if listing.user_id == buyer_id:
+                raise BadRequestException("O'z e'loningiz bo'yicha suhbat boshlay olmaysiz.")
+            
+            seller_id = listing.user_id
+        elif participant_id:
+            if participant_id == buyer_id:
+                raise BadRequestException("O'zingiz bilan suhbat boshlay olmaysiz.")
+            seller_id = participant_id
+        else:
+            raise BadRequestException("listing_id yoki participant_id ko'rsatilishi shart.")
+
+        # Check if conversation already exists
+        if listing_id:
+            stmt = select(Conversation).where(
+                and_(
+                    Conversation.listing_id == listing_id,
+                    Conversation.buyer_id == buyer_id,
+                    Conversation.seller_id == seller_id
+                )
             )
-        )
+        else:
+            stmt = select(Conversation).where(
+                or_(
+                    and_(Conversation.buyer_id == buyer_id, Conversation.seller_id == seller_id),
+                    and_(Conversation.buyer_id == seller_id, Conversation.seller_id == buyer_id),
+                )
+            )
+
         res = await self.db.execute(stmt)
         conv = res.scalar_one_or_none()
 
         if not conv:
-            # Create new conversation
             conv = Conversation(
                 listing_id=listing_id,
                 buyer_id=buyer_id,
-                seller_id=listing.user_id,
+                seller_id=seller_id,
                 is_blocked=False,
                 last_message_at=datetime.now(timezone.utc)
             )
@@ -232,6 +255,21 @@ class ChatService:
             raise ForbiddenException("Siz bu suhbat a'zosi emassiz.")
         
         conv.is_blocked = True
+        await self.db.flush()
+        await self.db.refresh(conv)
+        return conv
+
+    async def unblock_conversation(self, conversation_id: uuid.UUID, user_id: uuid.UUID) -> Conversation:
+        """Unblock conversation thread (participants only)."""
+        stmt = select(Conversation).where(Conversation.id == conversation_id)
+        res = await self.db.execute(stmt)
+        conv = res.scalar_one_or_none()
+        if not conv:
+            raise NotFoundException("Suhbat topilmadi.")
+        if conv.buyer_id != user_id and conv.seller_id != user_id:
+            raise ForbiddenException("Siz bu suhbat a'zosi emassiz.")
+        
+        conv.is_blocked = False
         await self.db.flush()
         await self.db.refresh(conv)
         return conv

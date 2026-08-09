@@ -44,8 +44,12 @@ class Listing(Base):
     longitude = Column(Float, nullable=True)
     region = Column(String(100), nullable=True)
     city = Column(String(100), nullable=True)
+    country = Column(String(100), nullable=True)
+    market = Column(String(100), nullable=True)
+    shop_number = Column(String(50), nullable=True)
     contact_type = Column(String(20), default="both")  # chat, phone, both
     contact_phone = Column(String(20), nullable=True)
+    video_url = Column(String(500), nullable=True)
     views_count = Column(Integer, default=0)
     favorites_count = Column(Integer, default=0)
     created_at = Column(

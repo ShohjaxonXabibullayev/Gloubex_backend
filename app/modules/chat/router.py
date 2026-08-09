@@ -30,13 +30,15 @@ async def get_or_create_conversation(
     service = ChatService(db)
     conv = await service.get_or_create_conversation(
         buyer_id=current_user.id,
-        listing_id=request.listing_id
+        listing_id=request.listing_id,
+        participant_id=request.participant_id
     )
+    await db.commit()
+
     # Perform a retrieve to return formatted ConversationResponse
-    res = await service.get_user_conversations(current_user.id, page=1, page_size=1)
-    # Find matching conversation in list or construct it manually
+    res = await service.get_user_conversations(current_user.id, page=1, page_size=100)
     for item in res["items"]:
-        if item["id"] == conv.id:
+        if str(item["id"]) == str(conv.id):
             return item
     
     # Fallback to model representation if not found in list (e.g. freshly created)
@@ -81,6 +83,54 @@ async def get_messages(
         page_size=page_size
     )
 
+@router.post(
+    "/{conversation_id}/messages",
+    response_model=MessageResponse,
+    summary="Send message",
+    description="Send a message to a conversation thread via HTTP REST API for guaranteed database persistence."
+)
+async def send_message(
+    conversation_id: uuid.UUID,
+    body: MessageCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    service = ChatService(db)
+    msg = await service.create_message(
+        conversation_id=conversation_id,
+        sender_id=current_user.id,
+        content=body.content,
+        message_type=body.message_type
+    )
+    await db.commit()
+
+    # Broadcast via WS if possible
+    try:
+        from app.modules.chat.websocket import manager
+        from app.modules.chat.models import Conversation
+        from sqlalchemy import select
+        stmt = select(Conversation).where(Conversation.id == conversation_id)
+        res = await db.execute(stmt)
+        conv = res.scalar_one_or_none()
+        if conv:
+            other_user_id = str(conv.seller_id if conv.buyer_id == current_user.id else conv.buyer_id)
+            message_payload = {
+                "type": "message",
+                "id": str(msg.id),
+                "conversation_id": str(conversation_id),
+                "sender_id": str(current_user.id),
+                "content": msg.content,
+                "message_type": msg.message_type,
+                "status": "sent",
+                "created_at": msg.created_at.isoformat()
+            }
+            await manager.send_personal_message(message_payload, str(current_user.id))
+            await manager.send_personal_message(message_payload, other_user_id)
+    except Exception:
+        pass
+
+    return msg
+
 @router.delete(
     "/{conversation_id}",
     summary="Delete conversation",
@@ -109,6 +159,22 @@ async def block_conversation(
 ):
     service = ChatService(db)
     conv = await service.block_conversation(conversation_id, current_user.id)
+    await db.commit()
+    return conv
+
+@router.post(
+    "/{conversation_id}/unblock",
+    response_model=ConversationResponse,
+    summary="Unblock conversation",
+    description="Unblock a conversation thread."
+)
+async def unblock_conversation(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    service = ChatService(db)
+    conv = await service.unblock_conversation(conversation_id, current_user.id)
     await db.commit()
     return conv
 

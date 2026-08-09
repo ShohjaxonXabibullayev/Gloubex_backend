@@ -103,40 +103,19 @@ class OrderService:
 
         # Map plan to duration and price
         plans = {
-            "3_days": {"cost": 10000.0, "days": 3},
-            "7_days": {"cost": 20000.0, "days": 7},
-            "15_days": {"cost": 35000.0, "days": 15},
-            "30_days": {"cost": 60000.0, "days": 30},
+            "3_days": {"cost": 15000.0, "days": 3},
+            "7_days": {"cost": 30000.0, "days": 7},
+            "15_days": {"cost": 50000.0, "days": 15},
+            "30_days": {"cost": 90000.0, "days": 30},
         }
         if plan_id not in plans:
             raise BadRequestException("Noto'g'ri reklama rejasi tanlandi.")
 
         plan = plans[plan_id]
-        cost = plan["cost"]
         days = plan["days"]
-
-        # Deduct wallet balance
-        wallet = await self.get_or_create_wallet(user_id)
-        if wallet.balance < cost:
-            raise BadRequestException("Hisobingizda mablag' yetarli emas. Hamyonni to'ldiring.")
-
-        wallet.balance -= cost
-
-        # Save transaction log
-        tx = WalletTransaction(
-            wallet_id=wallet.id,
-            type="promotion_purchase",
-            amount=cost,
-            currency="UZS",
-            status="completed",
-            provider="manual",
-            metadata={"plan_id": plan_id, "days": days, "listing_id": str(listing_id)}
-        )
-        self.db.add(tx)
 
         # Update promoted_until
         current_time = datetime.now(timezone.utc)
-        # Adjust listing.promoted_until to possess timezone-awareness if it lacks one (to compare with current_time)
         promoted_until_tz = listing.promoted_until
         if promoted_until_tz and promoted_until_tz.tzinfo is None:
             promoted_until_tz = promoted_until_tz.replace(tzinfo=timezone.utc)
@@ -148,6 +127,7 @@ class OrderService:
 
         await self.db.flush()
         await self.db.refresh(listing)
+        return listing
 
         # Re-index listing in Meilisearch
         try:
