@@ -99,6 +99,25 @@ async def restore_all():
     print("🚀 Barcha ma'lumotlarni qayta tiklash boshlandi...")
 
     async with async_session() as session:
+        # Step 0: Ensure missing columns exist in database
+        logger.info("Step 0: Ensuring database columns exist...")
+        alter_statements = [
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(100);",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS market VARCHAR(100);",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_number VARCHAR(50);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS country VARCHAR(100);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS market VARCHAR(100);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS shop_number VARCHAR(50);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS video_url VARCHAR(500);",
+            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS promoted_until TIMESTAMP WITH TIME ZONE;",
+        ]
+        for stmt in alter_statements:
+            try:
+                await session.execute(text(stmt))
+            except Exception as e:
+                logger.warning(f"Alter table warning: {e}")
+        await session.commit()
+
         # 1. Truncate Categories & Reseed
         logger.info("Step 1: Truncating categories and reseeding...")
         await session.execute(text("TRUNCATE TABLE categories CASCADE;"))
