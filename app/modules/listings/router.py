@@ -341,8 +341,49 @@ async def upload_listing_video(
         user_id=current_user.id,
         video_url=video_url,
     )
-    await db.commit()
     return {"video_url": video_url, "message": "Video uploaded successfully"}
+
+
+@router.post(
+    "/upload-media",
+    summary="Pre-upload media file (image or video) in background",
+    description="Uploads a file directly to storage and returns the public media URL."
+)
+async def upload_media_file(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    """Pre-upload media file (image or video) in background before listing creation."""
+    from app.core.storage import storage
+    from app.core.exceptions import BadRequestException
+    import uuid
+
+    if not file:
+        raise BadRequestException("No file provided.")
+
+    file_bytes = await file.read()
+    ext = file.filename.split(".")[-1].lower() if file.filename and "." in file.filename else "bin"
+    filename = f"preupload/{current_user.id}/{uuid.uuid4().hex[:12]}.{ext}"
+
+    content_type = file.content_type or "application/octet-stream"
+    if "video" in content_type or ext in ["mp4", "mov", "avi", "mkv", "3gp"]:
+        media_type = "video"
+        if len(file_bytes) > 50 * 1024 * 1024:
+            raise BadRequestException("Video file size must be less than 50MB.")
+    else:
+        media_type = "image"
+        if len(file_bytes) > 15 * 1024 * 1024:
+            raise BadRequestException("Image file size must be less than 15MB.")
+
+    media_url = await storage.upload_file(file_bytes, filename, content_type)
+    if not media_url:
+        raise BadRequestException("Failed to upload media to storage.")
+
+    return {
+        "url": media_url,
+        "media_type": media_type,
+        "message": "Media uploaded successfully"
+    }
 
 
 @router.delete(

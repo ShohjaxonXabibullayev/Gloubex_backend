@@ -38,6 +38,8 @@ class ListingCreateRequest(BaseModel):
     shop_number: Optional[str] = None
     contact_type: Optional[str] = "both"
     contact_phone: Optional[str] = None
+    video_url: Optional[str] = None
+    image_urls: Optional[List[str]] = None
     attributes: Optional[dict] = None
     promoted_plan_id: Optional[str] = None
 

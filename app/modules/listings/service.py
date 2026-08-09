@@ -57,12 +57,28 @@ class ListingService:
             shop_number=data.shop_number,
             contact_type=data.contact_type or "both",
             contact_phone=data.contact_phone,
+            video_url=data.video_url,
             attributes=data.attributes,
             promoted_until=promoted_until,
             status="active",  # Auto-approve for MVP; change to "pending" later
         )
         self.db.add(listing)
         await self.db.flush()
+
+        if data.image_urls:
+            from app.modules.listings.models import ListingImage
+            import uuid
+            for idx, img_url in enumerate(data.image_urls):
+                limg = ListingImage(
+                    id=uuid.uuid4(),
+                    listing_id=listing.id,
+                    image_url=img_url,
+                    thumbnail_url=img_url,
+                    sort_order=idx
+                )
+                self.db.add(limg)
+            await self.db.flush()
+
         await self.db.refresh(listing, ["images"])
         logger.info(f"Listing created: {listing.id} by user {user_id}")
 
