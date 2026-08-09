@@ -10,6 +10,7 @@ from app.modules.chat.schemas import (
     ConversationResponse,
     ConversationCreateRequest,
     MessageResponse,
+    MessageCreateRequest,
     ReportRequest,
 )
 from app.modules.chat.service import ChatService
