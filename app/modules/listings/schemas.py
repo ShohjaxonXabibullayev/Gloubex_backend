@@ -62,6 +62,8 @@ class ListingUpdateRequest(BaseModel):
     shop_number: Optional[str] = Field(None, max_length=50)
     contact_type: Optional[str] = Field(None, pattern=r"^(chat|phone|both)$")
     contact_phone: Optional[str] = Field(None, max_length=20)
+    video_url: Optional[str] = None
+    image_urls: Optional[List[str]] = None
     attributes: Optional[dict] = None
 
 

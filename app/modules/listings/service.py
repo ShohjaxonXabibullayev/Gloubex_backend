@@ -79,7 +79,10 @@ class ListingService:
                 self.db.add(limg)
             await self.db.flush()
 
-        await self.db.refresh(listing, ["images"])
+        res = await self.db.execute(
+            select(Listing).options(selectinload(Listing.images)).where(Listing.id == listing.id)
+        )
+        listing = res.scalar_one()
         logger.info(f"Listing created: {listing.id} by user {user_id}")
 
         # Index in search
@@ -146,6 +149,7 @@ class ListingService:
         condition: Optional[str] = None,
         region: Optional[str] = None,
         market: Optional[str] = None,
+        currency: Optional[str] = None,
         sort_by: str = "newest",
         search_query: Optional[str] = None,
         viewer_id: Optional[UUID] = None,
@@ -165,6 +169,7 @@ class ListingService:
                     region=region,
                     min_price=min_price,
                     max_price=max_price,
+                    currency=currency,
                     sort_by=sort_by,
                     page=page,
                     page_size=page_size,
@@ -183,6 +188,18 @@ class ListingService:
                             .where(Listing.id.in_(matched_ids))
                             .order_by(order_by_clause)
                         )
+                        if currency:
+                            curr_upper = currency.upper().strip()
+                            if curr_upper in ["USD", "$"]:
+                                query = query.where(Listing.currency.in_(["USD", "$"]))
+                            elif curr_upper in ["UZS", "SO'M", "SOM"]:
+                                query = query.where(Listing.currency.in_(["UZS", "SO'M", "SOM"]))
+                            elif curr_upper in ["EUR", "€"]:
+                                query = query.where(Listing.currency.in_(["EUR", "€"]))
+                            elif curr_upper in ["RUB", "₽"]:
+                                query = query.where(Listing.currency.in_(["RUB", "₽"]))
+                            else:
+                                query = query.where(Listing.currency.ilike(curr_upper))
                         result = await self.db.execute(query)
                         listings = result.scalars().all()
             except Exception as e:
@@ -214,6 +231,18 @@ class ListingService:
                 query = query.where(Listing.price <= max_price)
             if condition:
                 query = query.where(Listing.condition == condition)
+            if currency:
+                curr_upper = currency.upper().strip()
+                if curr_upper in ["USD", "$"]:
+                    query = query.where(Listing.currency.in_(["USD", "$"]))
+                elif curr_upper in ["UZS", "SO'M", "SOM"]:
+                    query = query.where(Listing.currency.in_(["UZS", "SO'M", "SOM"]))
+                elif curr_upper in ["EUR", "€"]:
+                    query = query.where(Listing.currency.in_(["EUR", "€"]))
+                elif curr_upper in ["RUB", "₽"]:
+                    query = query.where(Listing.currency.in_(["RUB", "₽"]))
+                else:
+                    query = query.where(Listing.currency.ilike(curr_upper))
             if region:
                 clean_region = region.replace(" sh.", "").replace(" vil.", "").strip()
                 query = query.where(
@@ -347,8 +376,23 @@ class ListingService:
 
         # Update fields
         update_data = data.model_dump(exclude_unset=True)
+        image_urls = update_data.pop("image_urls", None)
         for field, value in update_data.items():
             setattr(listing, field, value)
+
+        if image_urls is not None:
+            from sqlalchemy import delete
+            from app.modules.listings.models import ListingImage
+            await self.db.execute(delete(ListingImage).where(ListingImage.listing_id == listing_id))
+            for i, img_url in enumerate(image_urls):
+                img = ListingImage(
+                    listing_id=listing.id,
+                    image_url=img_url,
+                    thumbnail_url=img_url,
+                    sort_order=i,
+                    is_cover=(i == 0),
+                )
+                self.db.add(img)
 
         await self.db.flush()
         await self.db.refresh(listing)
@@ -678,7 +722,10 @@ class ListingService:
         await self.db.flush()
 
         # Re-fetch listing images to update cover/sort_order if needed
-        await self.db.refresh(listing, ["images"])
+        res = await self.db.execute(
+            select(Listing).options(selectinload(Listing.images)).where(Listing.id == listing.id)
+        )
+        listing = res.scalar_one()
         
         if was_cover and len(listing.images) > 0:
             # Elect new cover (first image)

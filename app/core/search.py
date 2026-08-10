@@ -37,7 +37,7 @@ class MeiliSearchService:
         """Setup index settings for listings."""
         try:
             self.index.update_searchable_attributes(["title", "description", "region", "city"])
-            self.index.update_filterable_attributes(["category_id", "condition", "region", "status", "price"])
+            self.index.update_filterable_attributes(["category_id", "condition", "region", "status", "price", "currency"])
             self.index.update_sortable_attributes(["price", "created_at"])
         except Exception as e:
             logger.error(f"Failed to configure Meilisearch index settings: {e}")
@@ -87,6 +87,7 @@ class MeiliSearchService:
         region: Optional[str] = None,
         min_price: Optional[float] = None,
         max_price: Optional[float] = None,
+        currency: Optional[str] = None,
         sort_by: str = "newest",
         page: int = 1,
         page_size: int = 20,
@@ -110,6 +111,8 @@ class MeiliSearchService:
             filter_parts.append(f"price >= {min_price}")
         if max_price is not None:
             filter_parts.append(f"price <= {max_price}")
+        if currency:
+            filter_parts.append(f"currency = '{currency}'")
             
         filter_str = " AND ".join(filter_parts)
         
