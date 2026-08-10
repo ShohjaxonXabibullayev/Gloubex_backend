@@ -150,6 +150,7 @@ class ListingService:
         region: Optional[str] = None,
         market: Optional[str] = None,
         currency: Optional[str] = None,
+        is_promoted: Optional[bool] = None,
         sort_by: str = "newest",
         search_query: Optional[str] = None,
         viewer_id: Optional[UUID] = None,
@@ -200,6 +201,8 @@ class ListingService:
                                 query = query.where(Listing.currency.in_(["RUB", "₽"]))
                             else:
                                 query = query.where(Listing.currency.ilike(curr_upper))
+                        if is_promoted is True:
+                            query = query.where(and_(Listing.promoted_until.isnot(None), Listing.promoted_until > func.now()))
                         result = await self.db.execute(query)
                         listings = result.scalars().all()
             except Exception as e:
@@ -231,6 +234,8 @@ class ListingService:
                 query = query.where(Listing.price <= max_price)
             if condition:
                 query = query.where(Listing.condition == condition)
+            if is_promoted is True:
+                query = query.where(and_(Listing.promoted_until.isnot(None), Listing.promoted_until > func.now()))
             if currency:
                 curr_upper = currency.upper().strip()
                 if curr_upper in ["USD", "$"]:
