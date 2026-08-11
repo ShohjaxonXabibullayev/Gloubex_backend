@@ -281,31 +281,17 @@ class UserService:
         if not seller:
             raise NotFoundException("Seller not found")
 
-        # Check if already rated
-        stmt = select(SellerRating).where(
-            and_(
-                SellerRating.seller_id == seller_id,
-                SellerRating.rater_id == rater_id,
-            )
+        # Add new rating entry
+        new_rating = SellerRating(
+            seller_id=seller_id,
+            rater_id=rater_id,
+            rating=rating_val,
+            feedback=feedback,
         )
-        res = await self.db.execute(stmt)
-        existing_rating = res.scalar_one_or_none()
-
-        if existing_rating:
-            existing_rating.rating = rating_val
-            existing_rating.feedback = feedback
-        else:
-            new_rating = SellerRating(
-                seller_id=seller_id,
-                rater_id=rater_id,
-                rating=rating_val,
-                feedback=feedback,
-            )
-            self.db.add(new_rating)
-        
+        self.db.add(new_rating)
         await self.db.flush()
 
-        # Recalculate average rating
+        # Recalculate average rating across all ratings given to this seller
         ratings_res = await self.db.execute(
             select(
                 func.avg(SellerRating.rating),
@@ -314,7 +300,7 @@ class UserService:
         )
         avg_rating, count = ratings_res.first()
 
-        seller.rating = float(avg_rating or 0.0)
+        seller.rating = round(float(avg_rating or 0.0), 1)
         seller.reviews_count = int(count or 0)
         await self.db.flush()
 

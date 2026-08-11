@@ -273,19 +273,19 @@ class ListingService:
             total = total_result.scalar()
 
             # Sorting (Active target/promoted listings are always pinned first)
-            is_promoted = case(
-                (Listing.promoted_until > func.now(), 1),
+            promoted_order = case(
+                (and_(Listing.promoted_until.isnot(None), Listing.promoted_until > func.now()), 1),
                 else_=0
             )
 
             if sort_by == "newest":
-                query = query.order_by(is_promoted.desc(), Listing.created_at.desc())
+                query = query.order_by(promoted_order.desc(), Listing.created_at.desc())
             elif sort_by == "price_asc":
-                query = query.order_by(is_promoted.desc(), Listing.price.asc().nulls_last())
+                query = query.order_by(promoted_order.desc(), Listing.price.asc().nulls_last())
             elif sort_by == "price_desc":
-                query = query.order_by(is_promoted.desc(), Listing.price.desc().nulls_last())
+                query = query.order_by(promoted_order.desc(), Listing.price.desc().nulls_last())
             elif sort_by == "popular":
-                query = query.order_by(is_promoted.desc(), Listing.views_count.desc())
+                query = query.order_by(promoted_order.desc(), Listing.views_count.desc())
 
             # Pagination
             offset = (page - 1) * page_size

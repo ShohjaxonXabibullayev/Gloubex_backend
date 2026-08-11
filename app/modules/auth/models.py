@@ -161,7 +161,6 @@ class SellerRating(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint('seller_id', 'rater_id', name='uq_seller_rater'),
         {"sqlite_autoincrement": True},
     )
 

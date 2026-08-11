@@ -54,6 +54,7 @@ async def init_db():
             "ALTER TABLE listings ADD COLUMN IF NOT EXISTS contact_phone VARCHAR(20);",
             "ALTER TABLE listings ADD COLUMN IF NOT EXISTS video_url VARCHAR(500);",
             "ALTER TABLE listings ADD COLUMN IF NOT EXISTS promoted_until TIMESTAMP WITH TIME ZONE;",
+            "ALTER TABLE seller_ratings DROP CONSTRAINT IF EXISTS uq_seller_rater;",
             "UPDATE categories SET name_uz = 'Uy va bog''', name_ru = 'Дом и сад', name_en = 'Home & Garden' WHERE id = 6 OR id = 1041 OR slug = 'home-garden' OR name_uz ILIKE '%voy%' OR name_uz ILIKE '%bot%';",
         ]
         for stmt in alter_statements:
