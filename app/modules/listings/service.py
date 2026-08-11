@@ -336,8 +336,8 @@ class ListingService:
                 "favorites_count": l.favorites_count,
                 "created_at": l.created_at.isoformat() if l.created_at else None,
                 "promoted_until": l.promoted_until.isoformat() if l.promoted_until else None,
-                "is_promoted": bool(l.promoted_until and (l.promoted_until.tzinfo is None and l.promoted_until > datetime.now() or l.promoted_until > datetime.now(timezone.utc))),
-                "is_top": bool(l.promoted_until and (l.promoted_until.tzinfo is None and l.promoted_until > datetime.now() or l.promoted_until > datetime.now(timezone.utc))),
+                "is_promoted": bool(l.promoted_until and (l.promoted_until.replace(tzinfo=timezone.utc) if l.promoted_until.tzinfo is None else l.promoted_until) > datetime.now(timezone.utc)),
+                "is_top": bool(l.promoted_until and (l.promoted_until.replace(tzinfo=timezone.utc) if l.promoted_until.tzinfo is None else l.promoted_until) > datetime.now(timezone.utc)),
                 "attributes": l.attributes,
                 "images": [
                     {

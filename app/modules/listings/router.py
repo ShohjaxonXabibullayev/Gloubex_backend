@@ -143,8 +143,8 @@ async def get_listing(
         "created_at": listing.created_at.isoformat(),
         "updated_at": listing.updated_at.isoformat(),
         "promoted_until": listing.promoted_until.isoformat() if listing.promoted_until else None,
-        "is_promoted": bool(listing.promoted_until and (listing.promoted_until.tzinfo is None and listing.promoted_until > datetime.now() or listing.promoted_until > datetime.now(timezone.utc))),
-        "is_top": bool(listing.promoted_until and (listing.promoted_until.tzinfo is None and listing.promoted_until > datetime.now() or listing.promoted_until > datetime.now(timezone.utc))),
+        "is_promoted": bool(listing.promoted_until and (listing.promoted_until.replace(tzinfo=timezone.utc) if listing.promoted_until.tzinfo is None else listing.promoted_until) > datetime.now(timezone.utc)),
+        "is_top": bool(listing.promoted_until and (listing.promoted_until.replace(tzinfo=timezone.utc) if listing.promoted_until.tzinfo is None else listing.promoted_until) > datetime.now(timezone.utc)),
         "seller_name": f"{seller.first_name} {seller.last_name or ''}".strip() if seller else None,
         "seller_avatar": seller.avatar_url if seller else None,
         "seller_rating": seller.rating if seller else None,
@@ -362,31 +362,61 @@ async def upload_media_file(
     from app.core.storage import storage
     from app.core.exceptions import BadRequestException
     import uuid
+    import time
 
     if not file:
         raise BadRequestException("No file provided.")
 
-    file_bytes = await file.read()
+    start_time = time.time()
+
+    # Read file in chunks for better memory efficiency with large videos
+    chunks = []
+    total_size = 0
+    chunk_size = 1024 * 1024  # 1MB chunks
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total_size += len(chunk)
+        # Early size check to fail fast
+        if total_size > 50 * 1024 * 1024:
+            raise BadRequestException("File size must be less than 50MB.")
+
+    file_bytes = b"".join(chunks)
+    read_time = time.time() - start_time
+
     ext = file.filename.split(".")[-1].lower() if file.filename and "." in file.filename else "bin"
     filename = f"preupload/{current_user.id}/{uuid.uuid4().hex[:12]}.{ext}"
 
     content_type = file.content_type or "application/octet-stream"
-    if "video" in content_type or ext in ["mp4", "mov", "avi", "mkv", "3gp"]:
+    if "video" in content_type or ext in ["mp4", "mov", "avi", "mkv", "3gp", "webm"]:
         media_type = "video"
-        if len(file_bytes) > 50 * 1024 * 1024:
-            raise BadRequestException("Video file size must be less than 50MB.")
     else:
         media_type = "image"
-        if len(file_bytes) > 15 * 1024 * 1024:
+        if total_size > 15 * 1024 * 1024:
             raise BadRequestException("Image file size must be less than 15MB.")
 
+    upload_start = time.time()
     media_url = await storage.upload_file(file_bytes, filename, content_type)
+    upload_time = time.time() - upload_start
+    total_time = time.time() - start_time
+
+    import logging
+    logger = logging.getLogger(__name__)
+    logger.info(
+        f"[UPLOAD-MEDIA] {media_type} ({total_size / 1024:.1f}KB) "
+        f"read={read_time:.2f}s upload={upload_time:.2f}s total={total_time:.2f}s"
+    )
+
     if not media_url:
         raise BadRequestException("Failed to upload media to storage.")
 
     return {
         "url": media_url,
         "media_type": media_type,
+        "size_kb": round(total_size / 1024, 1),
+        "upload_time_ms": round(total_time * 1000),
         "message": "Media uploaded successfully"
     }
 

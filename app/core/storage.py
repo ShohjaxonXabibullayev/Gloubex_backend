@@ -34,11 +34,12 @@ class S3Storage:
         self.secret_key = settings.S3_SECRET_KEY
         self.region = settings.S3_REGION
 
-        # Initialize boto3 client with short timeouts to prevent hanging if MinIO/S3 is down
+        # Initialize boto3 client with reasonable timeouts for video uploads (up to 50MB)
         config = Config(
-            connect_timeout=1.0,
-            read_timeout=1.0,
-            retries={"max_attempts": 0}
+            connect_timeout=30,
+            read_timeout=120,
+            retries={"max_attempts": 1},
+            max_pool_connections=10,
         )
         self.client = boto3.client(
             "s3",
