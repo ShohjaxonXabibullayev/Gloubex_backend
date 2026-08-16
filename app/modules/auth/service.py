@@ -528,37 +528,28 @@ class AuthService:
                     await self.db.flush()
 
         if not user:
-            # We must create a new user. Does the request contain a phone?
-            if not phone:
-                raise BadRequestException(
-                    detail="Phone number is required for new social signup.",
-                    error_code="PHONE_REQUIRED_FOR_SOCIAL_SIGNUP",
-                )
-            
-            # Normalize phone number
-            from app.modules.auth.schemas import validate_phone
-            try:
-                phone = validate_phone(phone)
-            except ValueError as e:
-                raise BadRequestException(detail=str(e), error_code="INVALID_PHONE_FORMAT")
+            if phone:
+                from app.modules.auth.schemas import validate_phone
+                try:
+                    phone = validate_phone(phone)
+                    result = await self.db.execute(
+                        select(User).where(User.phone == phone)
+                    )
+                    existing_by_phone = result.scalar_one_or_none()
+                    if existing_by_phone:
+                        user = existing_by_phone
+                        user.google_id = google_id
+                        if not user.email:
+                            user.email = email
+                        await self.db.flush()
+                except ValueError:
+                    pass
 
-            # Check if phone already exists
-            result = await self.db.execute(
-                select(User).where(User.phone == phone)
-            )
-            user = result.scalar_one_or_none()
-            if user:
-                # Link account
-                user.google_id = google_id
-                if not user.email:
-                    user.email = email
-                await self.db.flush()
-            else:
-                # Create brand new user
+            if not user:
                 user = User(
                     phone=phone,
-                    first_name=first_name,
-                    last_name=last_name,
+                    first_name=first_name or "Google",
+                    last_name=last_name or "Foydalanuvchisi",
                     email=email,
                     google_id=google_id,
                     is_verified=True,
@@ -634,37 +625,28 @@ class AuthService:
                     await self.db.flush()
 
         if not user:
-            # We must create a new user. Does the request contain a phone?
-            if not phone:
-                raise BadRequestException(
-                    detail="Phone number is required for new social signup.",
-                    error_code="PHONE_REQUIRED_FOR_SOCIAL_SIGNUP",
-                )
-            
-            # Normalize phone number
-            from app.modules.auth.schemas import validate_phone
-            try:
-                phone = validate_phone(phone)
-            except ValueError as e:
-                raise BadRequestException(detail=str(e), error_code="INVALID_PHONE_FORMAT")
+            if phone:
+                from app.modules.auth.schemas import validate_phone
+                try:
+                    phone = validate_phone(phone)
+                    result = await self.db.execute(
+                        select(User).where(User.phone == phone)
+                    )
+                    existing_by_phone = result.scalar_one_or_none()
+                    if existing_by_phone:
+                        user = existing_by_phone
+                        user.apple_id = apple_id
+                        if not user.email:
+                            user.email = email
+                        await self.db.flush()
+                except ValueError:
+                    pass
 
-            # Check if phone already exists
-            result = await self.db.execute(
-                select(User).where(User.phone == phone)
-            )
-            user = result.scalar_one_or_none()
-            if user:
-                # Link account
-                user.apple_id = apple_id
-                if not user.email:
-                    user.email = email
-                await self.db.flush()
-            else:
-                # Create brand new user
+            if not user:
                 user = User(
                     phone=phone,
                     first_name=first_name or "Apple",
-                    last_name=last_name or "User",
+                    last_name=last_name or "Foydalanuvchisi",
                     email=email,
                     apple_id=apple_id,
                     is_verified=True,
