@@ -110,8 +110,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         ]
 
         if len(self.requests[key]) >= limit:
-            raise TooManyRequestsException(
-                detail="Too many requests. Please try again later."
+            from fastapi.responses import JSONResponse
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please try again later."}
             )
 
         self.requests[key].append(now)
