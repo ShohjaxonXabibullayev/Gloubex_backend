@@ -1,0 +1,33 @@
+# The Dockerfile does `COPY . .`, so anything not listed here ends up in the
+# published image. Keeping this list tight matters for more than image size:
+# without it, `.git` (whose history still carries the rotated Firebase key)
+# and `.env` would be baked into every image.
+
+.git
+.gitignore
+.dockerignore
+
+# Secrets — supplied at runtime via env_file / bind mount, never baked in.
+.env
+firebase-credentials.json
+serviceAccountKey.json
+
+# Local virtualenv: built for the host OS, and the image pip-installs its own.
+venv/
+.venv/
+
+# Caches and test artefacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime data — kept in a named volume, must not be part of the image.
+uploads/
+
+# Docs and host-side tooling
+README.md
+RUNBOOK.md
+docker-compose.yml
+gloubex.nginx

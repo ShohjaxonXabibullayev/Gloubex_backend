@@ -38,8 +38,11 @@ logs/
 .coverage
 htmlcov/
 
-# Firebase
+# Firebase / secrets
 firebase-credentials.json
+serviceAccountKey.json
+*.pem
+*.key
 
 # Uploads
 uploads/
