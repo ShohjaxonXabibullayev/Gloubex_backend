@@ -1,7 +1,13 @@
 import asyncio
 import logging
+import os
+import sys
 import uuid
 from datetime import datetime, timezone
+
+# scripts/ lives one level below the project root, which is where `app` is.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from sqlalchemy import select, text
 from app.database import async_session
 from app.modules.auth.models import User

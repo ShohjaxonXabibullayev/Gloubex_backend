@@ -1,15 +1,35 @@
-import boto3
+"""Create the media bucket and give it a public read-only policy.
+
+The backend does this on startup too (app/main.py lifespan). Run this manually
+when bootstrapping a fresh MinIO instance or after wiping the volume.
+
+    python scripts/setup_minio.py
+
+Credentials come from .env (S3_* keys) — never hardcode them here.
+"""
+
 import json
+import os
+import sys
+
+# scripts/ lives one level below the project root, which is where `app` is.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import boto3
+
+from app.config import settings
 
 client = boto3.client(
     "s3",
-    endpoint_url="http://minio:9000",
-    aws_access_key_id="minioadmin",
-    aws_secret_access_key="minioadmin",
-    region_name="us-east-1"
+    endpoint_url=settings.S3_ENDPOINT_URL,
+    aws_access_key_id=settings.S3_ACCESS_KEY,
+    aws_secret_access_key=settings.S3_SECRET_KEY,
+    region_name=settings.S3_REGION,
 )
 
-bucket_name = "gloubex-media"
+bucket_name = settings.S3_BUCKET_NAME
+print(f"Endpoint: {settings.S3_ENDPOINT_URL}")
+print(f"Bucket:   {bucket_name}")
 
 # Create bucket if it doesn't exist
 try:
@@ -22,7 +42,8 @@ except Exception as e:
     else:
         print(f"Failed to create bucket: {e}")
 
-# Set public policy
+# Set public policy. Objects are readable by anyone, but only through nginx —
+# MinIO itself is bound to 127.0.0.1 (see docker-compose.yml).
 policy = {
     "Version": "2012-10-17",
     "Statement": [

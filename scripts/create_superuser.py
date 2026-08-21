@@ -1,19 +1,20 @@
 """
 Super Admin yaratish skripti.
 Ishlatish:
-    .\\venv\\Scripts\\python create_superuser.py
+    .\\venv\\Scripts\\python scripts\\create_superuser.py
 """
 import asyncio
 import sys
 import uuid
 from pathlib import Path
 
-# Make sure app is importable
-sys.path.insert(0, str(Path(__file__).parent))
+# scripts/ lives one level below the project root, which is where `app` is.
+PROJECT_ROOT = Path(__file__).parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
 
 # Load .env manually
 from dotenv import load_dotenv
-load_dotenv(dotenv_path=Path(__file__).parent / ".env")
+load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 
 import os
 from sqlalchemy import String, Boolean, Float, Integer, DateTime, Column, text, func

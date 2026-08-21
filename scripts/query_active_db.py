@@ -1,10 +1,16 @@
 import asyncio
+import os
+import sys
+
+# scripts/ lives one level below the project root, which is where `app` is.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from app.config import settings
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy import text
 
 async def main():
-    print("Settings DATABASE_URL:", settings.DATABASE_URL)
+    print("Settings DATABASE_URL:", settings.masked_database_url)
     engine = create_async_engine(settings.DATABASE_URL)
     async with engine.connect() as conn:
         result = await conn.execute(text("SELECT id, title, price, status FROM listings"))
