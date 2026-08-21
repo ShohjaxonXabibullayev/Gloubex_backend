@@ -1,16 +1,88 @@
+# nginx site config for gloubex.uz
+# Install: copy to /etc/nginx/sites-available/gloubex, symlink into
+# sites-enabled, then `nginx -t && systemctl reload nginx`.
+#
+# TLS certificates are issued by certbot:
+#   certbot --nginx -d gloubex.uz -d www.gloubex.uz
+
+# Only send `Connection: upgrade` for requests that actually ask for it.
+# A hardcoded "upgrade" breaks keep-alive on ordinary API requests.
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# HTTP -> HTTPS redirect. certbot's ACME challenge is served over :80.
 server {
     listen 80;
+    listen [::]:80;
     server_name gloubex.uz www.gloubex.uz;
 
+    location /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
+
     location / {
-        proxy_pass http://127.0.0.1:8000;
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name gloubex.uz www.gloubex.uz;
+
+    ssl_certificate     /etc/letsencrypt/live/gloubex.uz/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/gloubex.uz/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+
+    client_max_body_size 100M;
+
+    # MinIO media files (images, video). MinIO itself is bound to 127.0.0.1
+    # and must never be exposed directly — this is its only public entrance.
+    location /gloubex-media/ {
+        proxy_pass http://127.0.0.1:9000/gloubex-media/;
         proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        client_max_body_size 100M;
+        proxy_buffering off;
+        proxy_read_timeout 300;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # Chat WebSocket (app/modules/chat/websocket.py -> @router.websocket("/ws/chat"))
+    location /ws/chat {
+        proxy_pass http://127.0.0.1:8000/ws/chat;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # WebSockets are long-lived: don't cut them at the default 60s.
+        proxy_read_timeout 3600;
+        proxy_send_timeout 3600;
+    }
+
+    # Backend API and all other routes
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 }

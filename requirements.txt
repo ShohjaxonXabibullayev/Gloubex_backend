@@ -17,9 +17,8 @@ pydantic-settings==2.9.1
 python-jose[cryptography]==3.4.0
 passlib[bcrypt]==1.7.4
 
-# Cache & Queue
+# Cache
 redis==6.2.0
-celery==5.5.2
 
 # Storage
 boto3==1.38.32

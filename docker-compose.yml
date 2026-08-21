@@ -1,18 +1,23 @@
 services:
   # PostgreSQL Database
+  # NOTE: POSTGRES_USER/POSTGRES_PASSWORD only take effect when the
+  # postgres_data volume is first created. On an existing volume they must
+  # match the current role, and a password change is done with
+  # `ALTER USER ... WITH PASSWORD ...` inside psql.
   db:
     image: postgres:16-alpine
     container_name: gloubex-db
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: gloubex_db
-      POSTGRES_USER: gloubex
-      POSTGRES_PASSWORD: gloubex_secret
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required — see .env.example}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required — see .env.example}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — see .env.example}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U gloubex -d gloubex_db"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -21,6 +26,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: gloubex-redis
+    restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
@@ -32,57 +38,65 @@ services:
       retries: 5
 
   # MinIO (S3-compatible storage)
+  # Bound to 127.0.0.1 on purpose: the API (9000) is reached through nginx at
+  # /gloubex-media/, and the admin console (9001) must never face the internet.
+  # For console access use an SSH tunnel:
+  #   ssh -L 9001:127.0.0.1:9001 user@server
   minio:
     image: minio/minio:latest
     container_name: gloubex-minio
+    restart: unless-stopped
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required — see .env.example}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required — see .env.example}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio_data:/data
     command: server /data --console-address ":9001"
 
   # Meilisearch (Search engine)
+  # MEILI_ENV=production disables the built-in web dashboard and requires
+  # MEILI_MASTER_KEY to be at least 16 bytes — a shorter key makes the
+  # container refuse to start.
   meilisearch:
     image: getmeili/meilisearch:v1.11
     container_name: gloubex-search
+    restart: unless-stopped
     environment:
-      MEILI_ENV: development
-      MEILI_MASTER_KEY: gloubex-search-key
+      MEILI_ENV: production
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?MEILI_MASTER_KEY is required — see .env.example}
     ports:
       - "127.0.0.1:7700:7700"
     volumes:
       - meili_data:/meili_data
 
-  # RabbitMQ (Message broker for Celery)
-  rabbitmq:
-    image: rabbitmq:3-management-alpine
-    container_name: gloubex-rabbitmq
-    ports:
-      - "127.0.0.1:5672:5672"
-      - "127.0.0.1:15672:15672"
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-
   # FastAPI Web Application
   web:
     build: .
     container_name: gloubex-backend
-    restart: always
+    restart: unless-stopped
+    # .env is no longer copied into the image (see .dockerignore), so it is
+    # supplied at runtime instead. Editing .env and re-running
+    # `docker compose up -d` is enough — no rebuild needed.
+    # Do not quote values in .env: compose keeps quotes as part of the value.
+    env_file: .env
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Firebase service-account key, read-only. Mounted rather than baked in
+      # so rotating it is a file copy plus a restart.
+      # The file must exist before `up -d` — otherwise Docker creates a
+      # directory at this path and FCM silently stays disabled.
+      - ./firebase-credentials.json:/app/firebase-credentials.json:ro
+      # Local-storage fallback used when MinIO is unreachable. Without this
+      # volume the files live inside the container and vanish on rebuild.
+      - uploads_data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
       redis:
-        condition: service_healthy
-      rabbitmq:
         condition: service_healthy
 
 volumes:
@@ -90,3 +104,4 @@ volumes:
   redis_data:
   minio_data:
   meili_data:
+  uploads_data:
