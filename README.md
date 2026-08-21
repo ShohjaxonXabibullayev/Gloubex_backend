@@ -1,5 +1,8 @@
 # Gloubex Backend
 
+Serverga deploy qilish va sirlarni almashtirish uchun: **[RUNBOOK.md](RUNBOOK.md)**.
+Skriptlar haqida: **[scripts/README.md](scripts/README.md)**.
+
 ## Quick Start
 
 ### 1. Start infrastructure services
@@ -38,12 +41,19 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 | Service | URL | Credentials |
 |---|---|---|
-| PostgreSQL | localhost:5432 | gloubex / gloubex_secret |
-| Redis | localhost:6379 | - |
-| MinIO Console | http://localhost:9001 | minioadmin / minioadmin |
-| MinIO API | http://localhost:9000 | minioadmin / minioadmin |
-| Meilisearch | http://localhost:7700 | Key: gloubex-search-key |
-| RabbitMQ | http://localhost:15672 | guest / guest |
+| PostgreSQL | 127.0.0.1:5432 | `POSTGRES_USER` / `POSTGRES_PASSWORD` from `.env` |
+| Redis | 127.0.0.1:6379 | - |
+| MinIO Console | http://127.0.0.1:9001 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` from `.env` |
+| MinIO API | http://127.0.0.1:9000 | same |
+| Meilisearch | http://127.0.0.1:7700 | Key: `MEILI_MASTER_KEY` from `.env` |
+
+Every service binds to `127.0.0.1` on purpose — none of them should be
+reachable from the internet. Public traffic goes through nginx only
+(see `gloubex.nginx`). To reach the MinIO console on the server, tunnel it:
+
+```bash
+ssh -L 9001:127.0.0.1:9001 user@server
+```
 
 ## Project Structure
 ```
