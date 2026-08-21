@@ -13,13 +13,32 @@ logger = logging.getLogger(__name__)
 
 
 def setup_cors(app):
-    """Configure CORS middleware."""
-    origins = ["*"] if settings.DEBUG else settings.ALLOWED_HOSTS.split(",")
+    """Configure CORS middleware.
+
+    A wildcard origin and credentialed requests are mutually exclusive per the
+    CORS spec — browsers reject `Access-Control-Allow-Origin: *` on a request
+    carrying cookies. Starlette would happily emit that invalid combination, so
+    credentials are turned off whenever the origin list is a wildcard.
+    """
+    origins = ["*"] if settings.DEBUG else [
+        o.strip() for o in settings.ALLOWED_HOSTS.split(",") if o.strip()
+    ]
+
+    if not origins or "*" in origins:
+        origins = ["*"]
+        if not settings.DEBUG:
+            logger.warning(
+                "⚠️ CONFIG WARNING: ALLOWED_HOSTS is a wildcard in a non-debug "
+                "build. Any site can call this API. Set it to an explicit "
+                "comma-separated origin list (e.g. https://gloubex.uz)."
+            )
+
+    allow_credentials = "*" not in origins
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
-        allow_credentials=True,
+        allow_credentials=allow_credentials,
         allow_methods=["*"],
         allow_headers=["*"],
     )
