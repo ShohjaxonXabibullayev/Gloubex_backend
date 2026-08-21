@@ -13,22 +13,34 @@ async def test_get_categories_empty(client: AsyncClient):
 async def test_seed_and_get_categories(client: AsyncClient, db: AsyncSession):
     from app.modules.categories.seed import CATEGORIES
     
-    for cat_data in CATEGORIES:
-        data = cat_data.copy()
-        children = data.pop("children", [])
-        parent = Category(**data)
-        db.add(parent)
+    # Mirror seed_categories(): the tree is more than two levels deep, so
+    # inserting has to recurse. Passing a nested `children` list straight into
+    # Category(**data) would hand dicts to the ORM relationship instead.
+    async def insert(data: dict, parent_id: int | None = None, emoji: str | None = None):
+        item = dict(data)
+        children = item.pop("children", [])
+        own_emoji = item.get("emoji") or emoji
+        cat = Category(
+            name_uz=item["name_uz"],
+            name_ru=item["name_ru"],
+            name_en=item.get("name_en"),
+            slug=item["slug"],
+            emoji=own_emoji,
+            sort_order=item.get("sort_order", 0),
+            parent_id=parent_id,
+        )
+        db.add(cat)
         await db.flush()
-        
-        for i, child_data in enumerate(children):
-            child = Category(
-                **child_data,
-                parent_id=parent.id,
-                emoji=data.get("emoji"),
-                sort_order=i + 1,
-            )
-            db.add(child)
-            
+        for i, child in enumerate(children):
+            child_data = dict(child)
+            child_data.setdefault("sort_order", i + 1)
+            await insert(child_data, parent_id=cat.id, emoji=own_emoji)
+
+    for i, cat_data in enumerate(CATEGORIES):
+        top = dict(cat_data)
+        top.setdefault("sort_order", i + 1)
+        await insert(top)
+
     await db.commit()
 
     # Fetch categories

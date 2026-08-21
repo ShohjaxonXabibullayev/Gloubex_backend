@@ -39,6 +39,18 @@ def event_loop():
     yield res
     res.close()
 
+@pytest_asyncio.fixture(scope="session", autouse=True)
+async def _dispose_engine() -> AsyncGenerator[None, None]:
+    """Close the connection pool once the whole run is over.
+
+    aiosqlite serves each connection from a non-daemon worker thread. If the
+    engine is never disposed those threads stay alive and the interpreter
+    blocks forever in threading._shutdown() — the tests all pass, but pytest
+    never exits.
+    """
+    yield
+    await engine.dispose()
+
 @pytest_asyncio.fixture(scope="function")
 async def db() -> AsyncGenerator[AsyncSession, None]:
     """Database session fixture that creates tables and rolls back after each test."""

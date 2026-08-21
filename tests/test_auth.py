@@ -193,14 +193,19 @@ async def test_logout_success(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_google_auth_new_user_missing_phone(client: AsyncClient):
-    # Attempt google login without phone for new user
+async def test_google_auth_new_user_without_phone(client: AsyncClient):
+    # Google sign-up does not require a phone number: the mobile client
+    # (features/auth/widgets/google_sign_in_button.dart) never sends one, and
+    # google_auth() creates the user with phone=NULL. The phone is collected
+    # later, when the user first needs it.
     response = await client.post(
         "/api/v1/auth/google",
         json={"id_token": "mock_google_id123_new@gmail.com_John_Doe"}
     )
-    assert response.status_code == 400
-    assert response.json()["error_code"] == "PHONE_REQUIRED_FOR_SOCIAL_SIGNUP"
+    assert response.status_code == 200
+    data = response.json()
+    assert data["is_new_user"] is True
+    assert "access_token" in data
 
 
 @pytest.mark.asyncio
