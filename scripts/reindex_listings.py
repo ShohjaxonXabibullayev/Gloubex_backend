@@ -16,8 +16,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from sqlalchemy import select
 
+# `app.database` birinchi import qilinishi shart: u model modullarini fayl
+# oxirida ro'yxatga oladi. Agar avval model (yoki modelni import qiladigan
+# `app.core.search`) yuklansa, `app.database` yarim initsializatsiya holatida
+# qoladi va circular import xatosi chiqadi.
+from app.database import async_session  # noqa: I001  (import tartibi muhim)
 from app.core.search import search_service
-from app.database import async_session
 from app.modules.listings.models import Listing
 
 logging.basicConfig(level=logging.INFO)
