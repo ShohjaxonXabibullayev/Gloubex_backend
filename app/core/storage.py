@@ -3,6 +3,7 @@ import logging
 import os
 import socket
 from typing import Optional
+from urllib.parse import urlparse
 import boto3
 from botocore.exceptions import ClientError
 from botocore.config import Config
@@ -12,7 +13,14 @@ logger = logging.getLogger(__name__)
 
 
 def get_local_ip() -> str:
-    """Dynamically get the host's local Wi-Fi / ethernet IP address."""
+    """Dynamically get the host's local Wi-Fi / ethernet IP address.
+
+    Only meaningful for local development, where a phone on the same network
+    needs a reachable address instead of `localhost`. Never use this to build
+    URLs that get stored in the database on a real server — there it returns
+    the server's own IP, which produces plain-HTTP URLs pointing at ports that
+    should not be public.
+    """
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         # Doesn't need to connect, just needs to route
@@ -22,6 +30,13 @@ def get_local_ip() -> str:
         return ip
     except Exception:
         return "localhost"
+
+
+def _dev_reachable(base_url: str) -> str:
+    """In DEBUG only, swap `localhost` for the LAN IP so a phone can reach it."""
+    if settings.DEBUG and "localhost" in base_url:
+        return base_url.replace("localhost", get_local_ip())
+    return base_url
 
 
 class S3Storage:
@@ -50,8 +65,14 @@ class S3Storage:
             config=config,
         )
 
-    def _upload_file_sync(self, file_data: bytes, object_name: str, content_type: str) -> bool:
-        """Synchronous file upload with local fallback."""
+    def _upload_file_sync(self, file_data: bytes, object_name: str, content_type: str) -> Optional[str]:
+        """Synchronous file upload with local fallback.
+
+        Returns "s3" or "local" to say which backend actually stored the file,
+        or None if both failed. The caller needs to know which one it was —
+        checking whether the local path exists afterwards is unreliable, since
+        a previous fallback may have left a file with the same key behind.
+        """
         try:
             self.client.put_object(
                 Bucket=self.bucket_name,
@@ -60,7 +81,7 @@ class S3Storage:
                 ContentType=content_type,
             )
             logger.info(f"Successfully uploaded {object_name} to S3.")
-            return True
+            return "s3"
         except Exception as e:
             logger.warning(
                 f"Failed to upload {object_name} to S3 ({e}). Falling back to local filesystem storage."
@@ -72,10 +93,10 @@ class S3Storage:
                 with open(local_path, "wb") as f:
                     f.write(file_data)
                 logger.info(f"Successfully saved {object_name} locally at {local_path}.")
-                return True
+                return "local"
             except Exception as local_err:
                 logger.error(f"Local storage fallback failed: {local_err}")
-                return False
+                return None
 
     def _delete_file_sync(self, object_name: str) -> bool:
         """Synchronous file deletion from both S3 and local storage."""
@@ -107,40 +128,34 @@ class S3Storage:
 
         Returns public URL of the uploaded object or None if failed.
         """
-        success = await asyncio.to_thread(
+        backend = await asyncio.to_thread(
             self._upload_file_sync, file_data, object_name, content_type
         )
-        if success:
-            # Check if the file exists locally to determine URL scheme
-            local_path = os.path.join("uploads", object_name)
-            if os.path.exists(local_path):
-                # Dynamically construct local IP base URL so mobile devices on the network can reach it
-                local_ip = get_local_ip()
-                return f"http://{local_ip}:8000/uploads/{object_name}"
-            
-            # For S3, dynamically replace localhost with local IP so mobile devices can reach it
-            cdn_url = settings.CDN_BASE_URL
-            if "localhost" in cdn_url:
-                local_ip = get_local_ip()
-                cdn_url = cdn_url.replace("localhost", local_ip)
-            return f"{cdn_url}/{object_name}"
+        if backend == "s3":
+            return f"{_dev_reachable(settings.CDN_BASE_URL)}/{object_name}"
+        if backend == "local":
+            return f"{_dev_reachable(settings.PUBLIC_BASE_URL)}/uploads/{object_name}"
         return None
 
     async def delete_file(self, object_name: str) -> bool:
-        """Delete file from S3 / local storage asynchronously."""
+        """Delete file from S3 / local storage asynchronously.
+
+        Accepts either a bare object key or any of the public URL shapes the
+        database has held over time (CDN, direct MinIO endpoint, /uploads,
+        and the old `http://<server-ip>:9000/...` form).
+        """
         if object_name.startswith("http://") or object_name.startswith("https://"):
-            # Strip base URL to get the object key
-            if "/uploads/" in object_name:
-                object_name = object_name.split("/uploads/")[-1]
-            elif settings.CDN_BASE_URL in object_name:
-                object_name = object_name.replace(f"{settings.CDN_BASE_URL}/", "")
-            elif self.endpoint_url in object_name:
-                object_name = object_name.replace(f"{self.endpoint_url}/{self.bucket_name}/", "")
+            path = urlparse(object_name).path.lstrip("/")
+            # /uploads/<key> — the local-filesystem fallback
+            if "uploads/" in path:
+                object_name = path.split("uploads/", 1)[-1]
             else:
-                # Fallback extraction from URL path
-                parts = object_name.split("/")
-                if len(parts) > 3:
-                    object_name = "/".join(parts[3:])
+                # Everything else is bucket-relative; drop a leading bucket
+                # segment if the URL carries one (CDN and direct-MinIO URLs do,
+                # a bucket-scoped virtual host does not).
+                if path.startswith(f"{self.bucket_name}/"):
+                    path = path[len(self.bucket_name) + 1:]
+                object_name = path
 
         return await asyncio.to_thread(self._delete_file_sync, object_name)
 
