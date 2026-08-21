@@ -1,3 +1,5 @@
+import re
+
 from pydantic_settings import BaseSettings
 from typing import Optional
 
@@ -24,6 +26,11 @@ class Settings(BaseSettings):
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 30
 
+    # Apple Sign-In — client IDs whose identity tokens we accept, comma
+    # separated. For the native iOS app this is the bundle ID. Add the Apple
+    # Service ID here too if the web/Android flow is ever enabled.
+    APPLE_CLIENT_IDS: str = "com.Gloubex"
+
     # OTP
     OTP_EXPIRE_SECONDS: int = 180
     OTP_MAX_ATTEMPTS: int = 3
@@ -43,8 +50,12 @@ class Settings(BaseSettings):
     S3_BUCKET_NAME: str = "gloubex-media"
     S3_REGION: str = "us-east-1"
 
-    # CDN
+    # CDN — public HTTPS base that serves S3/MinIO bucket objects.
+    # Written into the database, so it must be reachable by every client.
     CDN_BASE_URL: str = "http://localhost:9000/gloubex-media"
+
+    # This app's own public origin, used for the local /uploads fallback.
+    PUBLIC_BASE_URL: str = "http://localhost:8000"
 
     # Meilisearch
     MEILISEARCH_URL: str = "http://localhost:7700"
@@ -56,9 +67,6 @@ class Settings(BaseSettings):
 
     # Sentry
     SENTRY_DSN: Optional[str] = None
-
-    # Celery
-    CELERY_BROKER_URL: str = "amqp://guest:guest@localhost:5672//"
 
     # Payment - Click
     CLICK_MERCHANT_ID: Optional[str] = None
@@ -86,7 +94,25 @@ class Settings(BaseSettings):
         "env_file": ".env",
         "env_file_encoding": "utf-8",
         "case_sensitive": True,
+        # .env is shared with docker-compose, which reads POSTGRES_*,
+        # MINIO_ROOT_* and MEILI_MASTER_KEY for ${...} substitution. Those are
+        # not app settings, so extras are ignored rather than rejected.
+        "extra": "ignore",
     }
+
+    @property
+    def masked_database_url(self) -> str:
+        """DATABASE_URL with the password replaced by ***.
+
+        Use this anywhere the connection string is logged or printed —
+        the raw value contains the database password.
+        """
+        return re.sub(r"://([^:/@]+):[^@]*@", r"://\1:***@", self.DATABASE_URL)
+
+    @property
+    def apple_client_ids(self) -> list[str]:
+        """APPLE_CLIENT_IDS parsed into a list of accepted `aud` values."""
+        return [part.strip() for part in self.APPLE_CLIENT_IDS.split(",") if part.strip()]
 
     def check_env_warnings(self):
         import logging
