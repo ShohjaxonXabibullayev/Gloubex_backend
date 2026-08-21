@@ -2,7 +2,7 @@ import uuid
 
 from sqlalchemy import (
     Boolean, Column, DateTime, Float, ForeignKey, Integer,
-    String, Text, func, JSON,
+    String, Text, UniqueConstraint, func, JSON,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -63,6 +63,9 @@ class Listing(Base):
         onupdate=func.now(),
         nullable=False,
     )
+    # TODO: unused — never written or read anywhere. Listings do not expire;
+    # promotion expiry is handled by promoted_until at query time. Kept only
+    # because dropping the column needs a migration.
     expires_at = Column(DateTime(timezone=True), nullable=True)
     promoted_until = Column(DateTime(timezone=True), nullable=True)
     attributes = Column(JSON, nullable=True)
@@ -128,8 +131,10 @@ class Favorite(Base):
     )
 
     __table_args__ = (
-        # Unique constraint: one favorite per user per listing
-        {"sqlite_autoincrement": True},
+        # One favorite per user per listing. The previous value here was
+        # {"sqlite_autoincrement": True}, which is a no-op on PostgreSQL and
+        # left duplicates possible.
+        UniqueConstraint("user_id", "listing_id", name="uq_favorite_user_listing"),
     )
 
 

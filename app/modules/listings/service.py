@@ -4,6 +4,7 @@ from typing import Optional
 from uuid import UUID
 
 from sqlalchemy import select, func, and_, or_, case
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -468,7 +469,10 @@ class ListingService:
         if not listing:
             raise NotFoundException("Listing not found")
 
-        # Check if already favorited
+        # Check if already favorited. Use .first() rather than
+        # .scalar_one_or_none(): before uq_favorite_user_listing existed
+        # duplicate rows were possible, and a legacy duplicate must unfavorite
+        # rather than raise MultipleResultsFound.
         fav_result = await self.db.execute(
             select(Favorite).where(
                 and_(
@@ -477,7 +481,7 @@ class ListingService:
                 )
             )
         )
-        existing = fav_result.scalar_one_or_none()
+        existing = fav_result.scalars().first()
 
         if existing:
             # Remove favorite
@@ -485,13 +489,18 @@ class ListingService:
             listing.favorites_count = max(0, listing.favorites_count - 1)
             await self.db.flush()
             return False
-        else:
-            # Add favorite
-            fav = Favorite(user_id=user_id, listing_id=listing_id)
-            self.db.add(fav)
-            listing.favorites_count += 1
+
+        # Add favorite. Two concurrent taps race on the unique constraint;
+        # the loser treats it as "already favorited" instead of erroring.
+        fav = Favorite(user_id=user_id, listing_id=listing_id)
+        self.db.add(fav)
+        listing.favorites_count += 1
+        try:
             await self.db.flush()
+        except IntegrityError:
+            await self.db.rollback()
             return True
+        return True
 
     async def get_user_listings(
         self,

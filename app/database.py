@@ -37,31 +37,79 @@ async def get_db() -> AsyncSession:
             await session.close()
 
 
+import logging
+
 from sqlalchemy import text
 
+logger = logging.getLogger(__name__)
+
+# Idempotent schema fix-ups applied on every startup. Each entry runs in its
+# own transaction so one failure cannot roll back the others.
+#
+# Only put statements here that are safe to re-run forever. One-off data
+# corrections belong in scripts/, not in the startup path — see
+# scripts/README.md.
+_MIGRATION_STATEMENTS = [
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(100);",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS market VARCHAR(100);",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_number VARCHAR(50);",
+    "ALTER TABLE listings ADD COLUMN IF NOT EXISTS country VARCHAR(100);",
+    "ALTER TABLE listings ADD COLUMN IF NOT EXISTS market VARCHAR(100);",
+    "ALTER TABLE listings ADD COLUMN IF NOT EXISTS shop_number VARCHAR(50);",
+    "ALTER TABLE listings ADD COLUMN IF NOT EXISTS contact_phone VARCHAR(20);",
+    "ALTER TABLE listings ADD COLUMN IF NOT EXISTS video_url VARCHAR(500);",
+    "ALTER TABLE listings ADD COLUMN IF NOT EXISTS promoted_until TIMESTAMP WITH TIME ZONE;",
+    # A buyer may rate the same seller once per completed order.
+    "ALTER TABLE seller_ratings DROP CONSTRAINT IF EXISTS uq_seller_rater;",
+    # --- favorites: enforce one row per (user, listing) -------------------
+    # create_all() only adds the constraint to brand-new tables, so an
+    # existing deployment needs the duplicates cleared first. Keep the oldest
+    # row of each group, then add the constraint, then fix the denormalised
+    # counter. All three are no-ops once they have run.
+    """
+    DELETE FROM favorites f
+    USING favorites keep
+    WHERE f.user_id = keep.user_id
+      AND f.listing_id = keep.listing_id
+      AND (keep.created_at, keep.id) < (f.created_at, f.id);
+    """,
+    """
+    ALTER TABLE favorites
+    ADD CONSTRAINT uq_favorite_user_listing UNIQUE (user_id, listing_id);
+    """,
+    """
+    UPDATE listings l
+    SET favorites_count = c.cnt
+    FROM (
+        SELECT listing_id, COUNT(*) AS cnt FROM favorites GROUP BY listing_id
+    ) c
+    WHERE c.listing_id = l.id AND l.favorites_count <> c.cnt;
+    """,
+    """
+    UPDATE listings SET favorites_count = 0
+    WHERE favorites_count <> 0
+      AND id NOT IN (SELECT listing_id FROM favorites);
+    """,
+]
+
+
 async def init_db():
-    """Create all tables and auto-verify missing columns."""
+    """Create all tables and apply idempotent schema fix-ups."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        
-        alter_statements = [
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(100);",
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS market VARCHAR(100);",
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_number VARCHAR(50);",
-            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS country VARCHAR(100);",
-            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS market VARCHAR(100);",
-            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS shop_number VARCHAR(50);",
-            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS contact_phone VARCHAR(20);",
-            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS video_url VARCHAR(500);",
-            "ALTER TABLE listings ADD COLUMN IF NOT EXISTS promoted_until TIMESTAMP WITH TIME ZONE;",
-            "ALTER TABLE seller_ratings DROP CONSTRAINT IF EXISTS uq_seller_rater;",
-            "UPDATE categories SET name_uz = 'Uy va bog''', name_ru = 'Дом и сад', name_en = 'Home & Garden' WHERE id = 6 OR id = 1041 OR slug = 'home-garden' OR name_uz ILIKE '%voy%' OR name_uz ILIKE '%bot%';",
-        ]
-        for stmt in alter_statements:
-            try:
+
+    for stmt in _MIGRATION_STATEMENTS:
+        try:
+            async with engine.begin() as conn:
                 await conn.execute(text(stmt))
-            except Exception:
-                pass
+        except Exception as e:
+            # "already exists" on the ADD CONSTRAINT is the normal steady
+            # state; anything else is worth seeing in the logs.
+            logger.warning(
+                "init_db: statement failed (%s): %s",
+                " ".join(stmt.split())[:80],
+                e,
+            )
 
 
 # Import all models to ensure they are registered in the SQLAlchemy metadata and mapper registry

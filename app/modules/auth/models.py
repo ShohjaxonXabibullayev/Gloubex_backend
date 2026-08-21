@@ -160,7 +160,7 @@ class SellerRating(Base):
         nullable=False,
     )
 
-    __table_args__ = (
-        {"sqlite_autoincrement": True},
-    )
+    # No unique constraint on (seller_id, rater_id) on purpose: a buyer may
+    # rate the same seller after each completed order. init_db() drops the old
+    # uq_seller_rater constraint if a previous deploy created it.
 
