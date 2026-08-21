@@ -236,6 +236,12 @@ MEILISEARCH_API_KEY=<MEILI_MASTER_KEY>
 
 FIREBASE_CREDENTIALS_PATH=./firebase-credentials.json
 
+# Sign in with Apple — identity token'ning `aud` claim'i shu ro'yxatga
+# tekshiriladi. iOS ilovaning bundle ID'si bilan bir xil bo'lishi shart.
+# Kodda default qiymat allaqachon shu, ya'ni bu qatorni yozmasa ham ishlaydi —
+# lekin yozilsa xato yozilmasin, aks holda barcha Apple login'lari rad etiladi.
+APPLE_CLIENT_IDS=com.Gloubex
+
 # --- docker-compose uchun (ilova o'qimaydi) ---
 POSTGRES_DB=gloubex_db
 POSTGRES_USER=tejamkor_user2
