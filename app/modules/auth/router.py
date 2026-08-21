@@ -165,5 +165,6 @@ async def apple_auth(
         first_name=request.first_name,
         last_name=request.last_name,
         phone=request.phone,
+        raw_nonce=request.raw_nonce,
     )
 

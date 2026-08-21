@@ -134,6 +134,10 @@ class AppleAuthRequest(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     phone: Optional[str] = None
+    # Unhashed nonce for this sign-in attempt. The client sends its SHA-256 to
+    # Apple, so recomputing the hash here proves the token is not a replay.
+    # Optional because app versions already on users' phones do not send it.
+    raw_nonce: Optional[str] = None
 
 
 class RegisterRequest(BaseModel):

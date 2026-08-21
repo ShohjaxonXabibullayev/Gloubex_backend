@@ -6,6 +6,11 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core.apple_auth import (
+    AppleTokenError,
+    verify_apple_identity_token,
+    verify_apple_nonce,
+)
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -582,9 +587,10 @@ class AuthService:
         first_name: Optional[str] = None,
         last_name: Optional[str] = None,
         phone: Optional[str] = None,
+        raw_nonce: Optional[str] = None,
     ) -> TokenResponse:
         """Authenticate user using Apple Identity Token."""
-        # 1. Decode token
+        # 1. Verify token
         if settings.DEBUG and identity_token.startswith("mock_"):
             # Mock authentication in debug/test environment
             # format: mock_apple_<apple_id>_<email>
@@ -592,19 +598,33 @@ class AuthService:
             apple_id = parts[2] if len(parts) > 2 else "mock_apple_id_123"
             email = parts[3] if len(parts) > 3 else "mock@apple.com"
         else:
+            # Full cryptographic verification: Apple's RS256 signature, the
+            # issuer, our own client ID as the audience, and expiry. Anything
+            # less lets a caller mint their own token and log in as anyone —
+            # see app/core/apple_auth.py.
             try:
-                from jose import jwt
-                claims = jwt.get_unverified_claims(identity_token)
-                
-                exp = claims.get("exp")
-                if exp and datetime.now(timezone.utc).timestamp() > exp:
-                    raise BadRequestException("Apple Identity Token has expired", error_code="EXPIRED_APPLE_TOKEN")
-                
-                apple_id = claims.get("sub")
-                email = claims.get("email")
-            except Exception as e:
-                logger.error(f"Apple token decoding failed: {e}")
-                raise BadRequestException("Failed to verify Apple Token", error_code="APPLE_VERIFICATION_FAILED")
+                claims = await verify_apple_identity_token(
+                    identity_token,
+                    settings.apple_client_ids,
+                )
+                verify_apple_nonce(claims.get("nonce"), raw_nonce)
+            except AppleTokenError as e:
+                logger.warning(f"Apple token verification failed: {e}")
+                raise BadRequestException(
+                    "Failed to verify Apple Token",
+                    error_code="APPLE_VERIFICATION_FAILED",
+                )
+
+            apple_id = claims.get("sub")
+            if not apple_id:
+                logger.warning("Apple token verified but carries no 'sub' claim")
+                raise BadRequestException(
+                    "Failed to verify Apple Token",
+                    error_code="APPLE_VERIFICATION_FAILED",
+                )
+            # Absent on repeat sign-ins when the user hid their address, and
+            # a @privaterelay.appleid.com alias when they chose to hide it.
+            email = claims.get("email")
 
         # 2. Check if user already exists by apple_id
         result = await self.db.execute(
