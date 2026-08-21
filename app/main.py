@@ -159,6 +159,10 @@ app = FastAPI(
     version=settings.APP_VERSION,
     docs_url="/docs" if settings.DEBUG else None,
     redoc_url="/redoc" if settings.DEBUG else None,
+    # Turning off the doc UIs is not enough: the schema they read from stays
+    # served at /openapi.json, which is the part that actually lists every
+    # route, parameter and model. Close it with them.
+    openapi_url="/openapi.json" if settings.DEBUG else None,
     lifespan=lifespan,
 )
 
