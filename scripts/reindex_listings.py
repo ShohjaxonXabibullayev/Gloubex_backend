@@ -46,10 +46,10 @@ async def reindex_all_listings() -> int:
             batch.append(listing)
             seen += 1
             if len(batch) >= BATCH_SIZE:
-                indexed += await search_service.index_listings_bulk(batch)
+                indexed += await search_service.index_listings_bulk(batch, wait=True)
                 batch = []
         if batch:
-            indexed += await search_service.index_listings_bulk(batch)
+            indexed += await search_service.index_listings_bulk(batch, wait=True)
 
     print(f"✅ Re-indexed {indexed}/{seen} active listings to Meilisearch.")
     return 0 if indexed == seen else 1

@@ -8,6 +8,11 @@ from app.modules.listings.models import Listing
 
 logger = logging.getLogger(__name__)
 
+INDEX_NAME = "listings"
+# Documents carry both `id` and `category_id`. Meilisearch refuses to guess
+# between two fields ending in `id`, so the primary key must be explicit.
+PRIMARY_KEY = "id"
+
 
 class MeiliSearchService:
     """Service to handle Meilisearch full-text search indexing and querying."""
@@ -24,8 +29,8 @@ class MeiliSearchService:
                 self.client = meilisearch.Client(settings.MEILISEARCH_URL, api_key)
                 
                 # Check connection and initialize index
-                self.index = self.client.index("listings")
-                
+                self.index = self.client.index(INDEX_NAME)
+
                 # Set search configurations in a background thread
                 self._configure_index()
                 self.is_available = True
@@ -33,8 +38,52 @@ class MeiliSearchService:
             except Exception as e:
                 logger.warning(f"Meilisearch connection failed: {e}. Search will fallback to DB.")
 
+    def _ensure_index(self):
+        """Guarantee the index exists and knows its primary key.
+
+        Without this the index gets auto-created by the first settings call
+        with `primaryKey: null`, and every subsequent document upload fails
+        with `primary_key_inference_failed`. That failure happens *inside*
+        Meilisearch after `add_documents` has already returned, so nothing in
+        the app ever sees it -- the index simply stays empty while the logs
+        report success.
+
+        A primary key can only be assigned while the index holds no documents.
+        If that is no longer true the index has to be deleted and rebuilt, so
+        we only warn here instead of destroying data on startup.
+        """
+        try:
+            info = self.index.fetch_info()
+        except Exception:
+            info = None
+
+        if info is None:
+            task = self.client.create_index(INDEX_NAME, {"primaryKey": PRIMARY_KEY})
+            self.client.wait_for_task(task.task_uid)
+            logger.info("Meilisearch index '%s' created with primary key '%s'.", INDEX_NAME, PRIMARY_KEY)
+            return
+
+        if info.primary_key == PRIMARY_KEY:
+            return
+
+        if info.primary_key is None:
+            task = self.index.update(primary_key=PRIMARY_KEY)
+            self.client.wait_for_task(task.task_uid)
+            logger.info("Meilisearch index '%s' primary key set to '%s'.", INDEX_NAME, PRIMARY_KEY)
+        else:
+            logger.warning(
+                "Meilisearch index '%s' has primary key '%s', expected '%s'. "
+                "Delete and rebuild the index to fix.",
+                INDEX_NAME, info.primary_key, PRIMARY_KEY,
+            )
+
     def _configure_index(self):
         """Setup index settings for listings."""
+        try:
+            self._ensure_index()
+        except Exception as e:
+            logger.error(f"Failed to prepare Meilisearch index: {e}")
+
         try:
             self.index.update_searchable_attributes(["title", "description", "region", "city"])
             self.index.update_filterable_attributes(["category_id", "condition", "region", "status", "price", "currency"])
@@ -67,16 +116,22 @@ class MeiliSearchService:
         doc = self._to_document(listing)
 
         try:
-            await asyncio.to_thread(self.index.add_documents, [doc])
+            await asyncio.to_thread(self.index.add_documents, [doc], PRIMARY_KEY)
             logger.info(f"Listing {listing.id} indexed in Meilisearch.")
         except Exception as e:
             logger.error(f"Failed to index listing {listing.id} in Meilisearch: {e}")
 
-    async def index_listings_bulk(self, listings: List[Listing]) -> int:
+    async def index_listings_bulk(self, listings: List[Listing], *, wait: bool = False) -> int:
         """Index many listings in a single request.
 
         `index_listing` costs one HTTP round trip per listing, which makes a
         full resync O(n) requests. Returns the number of documents sent.
+
+        `add_documents` only enqueues work: Meilisearch validates and applies
+        the batch afterwards, so a rejected batch still looks like a success
+        here. Pass `wait=True` from admin/one-off scripts to block on the task
+        and get a count that reflects what actually landed in the index.
+        Request handlers should leave it False and not pay the round trip.
         """
         if not self.is_available or not self.index or not listings:
             return 0
@@ -84,7 +139,15 @@ class MeiliSearchService:
         docs = [self._to_document(listing) for listing in listings]
 
         try:
-            await asyncio.to_thread(self.index.add_documents, docs)
+            task = await asyncio.to_thread(self.index.add_documents, docs, PRIMARY_KEY)
+            if wait:
+                result = await asyncio.to_thread(self.index.wait_for_task, task.task_uid, 120_000)
+                if result.status != "succeeded":
+                    logger.error(
+                        "Meilisearch rejected %d documents (status=%s): %s",
+                        len(docs), result.status, result.error,
+                    )
+                    return 0
             logger.info(f"Indexed {len(docs)} listings in Meilisearch.")
             return len(docs)
         except Exception as e:
