@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -38,13 +39,52 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# How many listings go into one Meilisearch add_documents call.
+MEILI_SYNC_BATCH_SIZE = 500
+
+
+async def _sync_meilisearch():
+    """Push every active listing into Meilisearch, in batches.
+
+    Runs as a background task so startup is not blocked. Failures are logged
+    and swallowed: search falls back to the database when the index is stale.
+    """
+    try:
+        from sqlalchemy import select
+
+        from app.core.search import search_service
+        from app.database import async_session
+        from app.modules.listings.models import Listing
+
+        if not search_service.is_available:
+            logger.warning("   Meilisearch unavailable — skipping startup sync.")
+            return
+
+        synced = 0
+        async with async_session() as db:
+            result = await db.stream_scalars(
+                select(Listing).where(Listing.status == "active")
+            )
+            batch = []
+            async for listing in result:
+                batch.append(listing)
+                if len(batch) >= MEILI_SYNC_BATCH_SIZE:
+                    synced += await search_service.index_listings_bulk(batch)
+                    batch = []
+            if batch:
+                synced += await search_service.index_listings_bulk(batch)
+
+        logger.info(f"   Synced {synced} active listings to Meilisearch.")
+    except Exception as e:
+        logger.warning(f"   Failed to sync listings to Meilisearch on startup: {e}")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application startup and shutdown events."""
     logger.info(f"🚀 Starting {settings.APP_NAME} v{settings.APP_VERSION}")
     logger.info(f"   Debug mode: {settings.DEBUG}")
-    logger.info(f"   Database: {settings.DATABASE_URL[:50]}...")
+    logger.info(f"   Database: {settings.masked_database_url}")
 
     # Auto-initialize database tables (create if not exist)
     try:
@@ -67,21 +107,11 @@ async def lifespan(app: FastAPI):
         sentry_sdk.init(dsn=settings.SENTRY_DSN)
         logger.info("   Sentry initialized")
 
-    # Sync Meilisearch on startup
-    try:
-        from app.database import async_session
-        from app.modules.listings.models import Listing
-        from app.core.search import search_service
-        from sqlalchemy import select
-        
-        async with async_session() as db:
-            result = await db.execute(select(Listing).where(Listing.status == "active"))
-            active_listings = result.scalars().all()
-            for listing in active_listings:
-                await search_service.index_listing(listing)
-        logger.info(f"   Synced {len(active_listings)} active listings to Meilisearch.")
-    except Exception as e:
-        logger.warning(f"   Failed to sync listings to Meilisearch on startup: {e}")
+    # Sync Meilisearch in the background. This walks every active listing, so
+    # doing it inline would make deploys slower as the catalogue grows — and a
+    # search outage should not keep the API from accepting traffic.
+    # Hold a reference: a bare create_task() can be garbage collected mid-run.
+    meili_sync_task = asyncio.create_task(_sync_meilisearch())
 
     # Initialize S3/MinIO bucket on startup
     try:
@@ -115,6 +145,8 @@ async def lifespan(app: FastAPI):
     yield
 
     logger.info(f"👋 Shutting down {settings.APP_NAME}")
+    if not meili_sync_task.done():
+        meili_sync_task.cancel()
 
 
 # Create FastAPI app

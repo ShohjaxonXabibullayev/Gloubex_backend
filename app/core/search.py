@@ -42,13 +42,10 @@ class MeiliSearchService:
         except Exception as e:
             logger.error(f"Failed to configure Meilisearch index settings: {e}")
 
-    async def index_listing(self, listing: Listing):
-        """Add or update a listing document in Meilisearch."""
-        if not self.is_available or not self.index:
-            return
-        
-        # Format document for indexing
-        doc = {
+    @staticmethod
+    def _to_document(listing: Listing) -> dict:
+        """Format a listing as a Meilisearch document."""
+        return {
             "id": str(listing.id),
             "title": listing.title,
             "description": listing.description,
@@ -61,12 +58,38 @@ class MeiliSearchService:
             "status": listing.status,
             "created_at": int(listing.created_at.timestamp()) if listing.created_at else 0,
         }
-        
+
+    async def index_listing(self, listing: Listing):
+        """Add or update a listing document in Meilisearch."""
+        if not self.is_available or not self.index:
+            return
+
+        doc = self._to_document(listing)
+
         try:
             await asyncio.to_thread(self.index.add_documents, [doc])
             logger.info(f"Listing {listing.id} indexed in Meilisearch.")
         except Exception as e:
             logger.error(f"Failed to index listing {listing.id} in Meilisearch: {e}")
+
+    async def index_listings_bulk(self, listings: List[Listing]) -> int:
+        """Index many listings in a single request.
+
+        `index_listing` costs one HTTP round trip per listing, which makes a
+        full resync O(n) requests. Returns the number of documents sent.
+        """
+        if not self.is_available or not self.index or not listings:
+            return 0
+
+        docs = [self._to_document(listing) for listing in listings]
+
+        try:
+            await asyncio.to_thread(self.index.add_documents, docs)
+            logger.info(f"Indexed {len(docs)} listings in Meilisearch.")
+            return len(docs)
+        except Exception as e:
+            logger.error(f"Failed to bulk-index {len(docs)} listings in Meilisearch: {e}")
+            return 0
 
     async def remove_listing(self, listing_id: UUID):
         """Remove a listing from Meilisearch index."""
