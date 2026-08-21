@@ -54,12 +54,11 @@ server {
     # ciphers it would enable are unusable anyway -- and unlike the include
     # above it is a literal path that would break a fresh install.
 
-    # No security headers at this level on purpose: SecurityHeadersMiddleware
-    # (app/core/middleware.py) already sets HSTS and X-Content-Type-Options on
-    # every proxied response, and adding them here too made nginx emit each
-    # one twice with disagreeing values. They are set in the media location
-    # below instead, which is the one place responses come from MinIO rather
-    # than the app.
+    # No security headers set anywhere in this file on purpose. Both upstreams
+    # already send HSTS and X-Content-Type-Options with the same values:
+    # SecurityHeadersMiddleware (app/core/middleware.py) for the app, and MinIO
+    # unconditionally for media. nginx's add_header appends rather than
+    # replaces, so setting them here only produced each header twice.
 
     client_max_body_size 100M;
 
@@ -74,11 +73,9 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_buffering off;
         proxy_read_timeout 300;
+        # The one header MinIO does not send. Object keys embed a UUID, so a
+        # given URL's bytes never change and can be cached indefinitely.
         add_header Cache-Control "public, max-age=31536000, immutable";
-        # MinIO does not send these, and the app is not in this path — so
-        # unlike every other route, nginx is the only thing that can.
-        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
     }
 
     # Chat WebSocket (app/modules/chat/websocket.py -> @router.websocket("/ws/chat"))
