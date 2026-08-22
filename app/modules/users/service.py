@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, func
+from sqlalchemy import select, and_, func, delete, update, or_
 
 from app.modules.auth.models import User, Follower, Device
 from app.modules.users.schemas import UserUpdateRequest
@@ -309,5 +309,129 @@ class UserService:
             "rating": seller.rating,
             "reviews_count": seller.reviews_count,
         }
+
+    async def delete_account(self, user: User) -> None:
+        """Permanently delete a user and everything tied to them.
+
+        Apple App Store guideline 5.1.1(v) requires an in-app way to delete
+        the account, not just deactivate it, so this is a hard delete.
+
+        We delete every dependent row explicitly, deepest child first, rather
+        than trusting `ON DELETE CASCADE`. The models declare cascades, but the
+        production tables were created by `create_all` across several deploys,
+        so we cannot assume the constraints in the live database actually match
+        the models. Explicit deletes are correct either way — removing a row a
+        cascade already removed is simply a no-op.
+
+        Everything runs in the request's transaction (get_db commits on success,
+        rolls back on any error), so a failure part-way through leaves the
+        account fully intact instead of half-deleted.
+
+        Note: object storage (MinIO) is not touched here. The listing photos and
+        avatars become orphaned blobs behind a private endpoint — no longer
+        linked to any account or reachable through the API. A separate sweep can
+        reclaim that space; it is not personal data left exposed.
+        """
+        # Imported here, not at module load, to avoid a circular import:
+        # these modules import from auth/users in turn.
+        from app.modules.listings.models import (
+            Listing, ListingImage, Favorite, ListingComment,
+        )
+        from app.modules.chat.models import Conversation, Message, Report
+        from app.modules.notifications.models import Notification
+        from app.modules.orders.models import (
+            Order, Transaction, Escrow, SellerWallet, Withdrawal, WalletTransaction,
+        )
+        from app.modules.auth.models import Device, Follower, SellerRating, OTPCode
+
+        uid = user.id
+
+        # Sub-selects for rows owned indirectly (via a listing / order / wallet
+        # / conversation that belongs to this user).
+        listing_ids = select(Listing.id).where(Listing.user_id == uid)
+        conversation_ids = select(Conversation.id).where(
+            or_(Conversation.buyer_id == uid, Conversation.seller_id == uid)
+        )
+        order_ids = select(Order.id).where(
+            or_(Order.buyer_id == uid, Order.seller_id == uid)
+        )
+        wallet_ids = select(SellerWallet.id).where(SellerWallet.user_id == uid)
+
+        # --- Wallet / money trail --------------------------------------------
+        await self.db.execute(
+            delete(WalletTransaction).where(WalletTransaction.wallet_id.in_(wallet_ids))
+        )
+        await self.db.execute(delete(Withdrawal).where(Withdrawal.user_id == uid))
+        await self.db.execute(delete(SellerWallet).where(SellerWallet.user_id == uid))
+
+        # --- Orders -----------------------------------------------------------
+        await self.db.execute(delete(Transaction).where(Transaction.order_id.in_(order_ids)))
+        await self.db.execute(delete(Escrow).where(Escrow.order_id.in_(order_ids)))
+        # Other people's orders may point at this user's listings (SET NULL).
+        # Null them before the listings go, in case the live FK lacks the rule.
+        await self.db.execute(
+            update(Order).where(Order.listing_id.in_(listing_ids)).values(listing_id=None)
+        )
+        await self.db.execute(
+            delete(Order).where(or_(Order.buyer_id == uid, Order.seller_id == uid))
+        )
+
+        # --- Chat -------------------------------------------------------------
+        await self.db.execute(
+            delete(Message).where(Message.conversation_id.in_(conversation_ids))
+        )
+        await self.db.execute(delete(Message).where(Message.sender_id == uid))
+        await self.db.execute(
+            delete(Conversation).where(
+                or_(Conversation.buyer_id == uid, Conversation.seller_id == uid)
+            )
+        )
+
+        # --- Reports ----------------------------------------------------------
+        await self.db.execute(
+            update(Report).where(Report.listing_id.in_(listing_ids)).values(listing_id=None)
+        )
+        await self.db.execute(
+            update(Report).where(Report.reported_user_id == uid).values(reported_user_id=None)
+        )
+        await self.db.execute(delete(Report).where(Report.reporter_id == uid))
+
+        # --- Listings and their children -------------------------------------
+        await self.db.execute(
+            delete(Favorite).where(
+                or_(Favorite.user_id == uid, Favorite.listing_id.in_(listing_ids))
+            )
+        )
+        await self.db.execute(
+            delete(ListingComment).where(
+                or_(ListingComment.user_id == uid, ListingComment.listing_id.in_(listing_ids))
+            )
+        )
+        await self.db.execute(
+            delete(ListingImage).where(ListingImage.listing_id.in_(listing_ids))
+        )
+        await self.db.execute(delete(Listing).where(Listing.user_id == uid))
+
+        # --- Misc user-owned rows --------------------------------------------
+        await self.db.execute(delete(Notification).where(Notification.user_id == uid))
+        await self.db.execute(
+            delete(SellerRating).where(
+                or_(SellerRating.seller_id == uid, SellerRating.rater_id == uid)
+            )
+        )
+        await self.db.execute(
+            delete(Follower).where(
+                or_(Follower.follower_id == uid, Follower.followed_id == uid)
+            )
+        )
+        await self.db.execute(delete(Device).where(Device.user_id == uid))
+        if user.phone:
+            await self.db.execute(delete(OTPCode).where(OTPCode.phone == user.phone))
+
+        # --- The account itself ----------------------------------------------
+        await self.db.execute(delete(User).where(User.id == uid))
+        await self.db.flush()
+
+        logger.info("Account %s permanently deleted.", uid)
 
 

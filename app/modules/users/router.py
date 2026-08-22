@@ -79,6 +79,24 @@ async def get_my_stats(
 
 
 
+@router.delete(
+    "/me",
+    summary="Delete current account",
+    description=(
+        "Permanently delete the logged-in user's account and all associated "
+        "data (listings, chats, favorites, orders, ratings). This cannot be "
+        "undone. Required by App Store guideline 5.1.1(v)."
+    ),
+)
+async def delete_me(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    service = UserService(db)
+    await service.delete_account(current_user)
+    return {"success": True, "message": "Account permanently deleted."}
+
+
 @router.patch(
     "/me",
     response_model=UserResponse,
