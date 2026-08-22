@@ -1,6 +1,6 @@
 import pytest
 import pytest_asyncio
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch, AsyncMock, MagicMock
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -184,4 +184,85 @@ async def test_get_my_stats(client: AsyncClient, db: AsyncSession, authenticated
     assert data["listings_count"] == 1
     assert data["favorites_count"] == 1
     assert data["chats_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_delete_account_with_dependents(db: AsyncSession):
+    """Regression for the admin-panel "Internal Server Error" on user delete.
+
+    A user who owns a listing / device / favorite used to crash deletion:
+    User.listings/devices/seller_wallet are relationships whose child FK is
+    NOT NULL, so SQLAlchemy's default ``session.delete(user)`` first tried to
+    NULL those children out and hit the constraint. The admin panel now routes
+    through ``delete_account`` (same as in-app deletion), which removes every
+    dependent row explicitly. Deleting a user with dependents must succeed and
+    leave nothing behind.
+    """
+    from app.modules.auth.models import User as UserModel, Device
+    from app.modules.categories.models import Category
+    from app.modules.listings.models import Listing, Favorite
+    from app.modules.users.service import UserService
+
+    user = UserModel(
+        phone="+998901234567",
+        first_name="Del",
+        last_name="User",
+        email="del_user@gmail.com",
+    )
+    db.add(user)
+    await db.flush()
+
+    cat = Category(name_uz="Kat", name_ru="Кат", slug="kat-del")
+    db.add(cat)
+    await db.flush()
+
+    listing = Listing(
+        user_id=user.id,
+        category_id=cat.id,
+        title="Item",
+        description="desc",
+        price=1000.0,
+        status="active",
+    )
+    db.add(listing)
+    db.add(Device(user_id=user.id, device_type="ios", fcm_token="tok123"))
+    await db.flush()
+
+    db.add(Favorite(user_id=user.id, listing_id=listing.id))
+    await db.flush()
+
+    uid = user.id
+
+    # Previously raised IntegrityError -> surfaced as 500 in the admin panel.
+    await UserService(db).delete_account(user)
+    await db.flush()
+
+    assert (
+        await db.execute(select(UserModel).where(UserModel.id == uid))
+    ).scalar_one_or_none() is None
+    assert (
+        await db.execute(select(Listing).where(Listing.user_id == uid))
+    ).scalar_one_or_none() is None
+    assert (
+        await db.execute(select(Device).where(Device.user_id == uid))
+    ).scalar_one_or_none() is None
+
+
+@pytest.mark.asyncio
+async def test_admin_cannot_delete_own_account():
+    """The signed-in admin must not be able to delete themselves from the panel.
+
+    The guard short-circuits on the session token before any DB work, so this
+    needs no database — a mock request carrying the admin's own id as the
+    session token is enough.
+    """
+    import uuid
+    from app.modules.admin.views import UserAdmin, AdminActionBlocked
+
+    admin_id = uuid.uuid4()
+    request = MagicMock()
+    request.session = {"token": str(admin_id)}
+
+    with pytest.raises(AdminActionBlocked):
+        await UserAdmin().delete_model(request, str(admin_id))
 

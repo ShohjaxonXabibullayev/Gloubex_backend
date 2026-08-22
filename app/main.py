@@ -4,7 +4,7 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, HTMLResponse
+from fastapi.responses import JSONResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
@@ -27,7 +27,7 @@ from app.modules.notifications.router import router as notifications_router
 from app.modules.admin.router import router as admin_router
 from app.modules.banners.router import router as banners_router
 from sqladmin import Admin
-from app.modules.admin.views import admin_views, admin_auth
+from app.modules.admin.views import admin_views, admin_auth, AdminActionBlocked
 from starlette.middleware.sessions import SessionMiddleware
 from app.database import engine
 
@@ -181,6 +181,21 @@ app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 admin = Admin(app, engine, authentication_backend=admin_auth)
 for view in admin_views:
     admin.add_view(view)
+
+
+# SQLAdmin's delete button drops the raw HTTP response body into a JS alert().
+# Its built-in handler renders the full error.html page, so a guard that raised
+# a plain HTTPException would alert HTML source at the operator. Register a
+# plain-text handler for AdminActionBlocked (raised by UserAdmin.delete_model
+# when blocking self / super_admin deletes) so the alert shows just the message.
+# The dict is mutated directly — the same way SQLAdmin installs its own handler.
+async def _admin_action_blocked_handler(
+    request: Request, exc: AdminActionBlocked
+) -> PlainTextResponse:
+    return PlainTextResponse(exc.message, status_code=400)
+
+
+admin.admin.exception_handlers[AdminActionBlocked] = _admin_action_blocked_handler
 
 
 

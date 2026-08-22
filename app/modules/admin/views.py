@@ -1,4 +1,6 @@
 import uuid
+from typing import Any
+
 from sqladmin import ModelView
 from sqladmin.authentication import AuthenticationBackend
 from fastapi import Request
@@ -13,6 +15,21 @@ from app.modules.chat.models import Conversation, Message, Report
 from app.modules.notifications.models import Notification
 from app.core.security import verify_password
 from app.config import settings
+
+
+class AdminActionBlocked(Exception):
+    """Abort an admin action and show ``message`` to the operator.
+
+    SQLAdmin's delete button drops the raw HTTP response body straight into a
+    browser ``alert()``. A normal ``HTTPException`` would render the full
+    error.html page, so the alert would show HTML source. main.py registers a
+    plain-text handler for this exception instead, so the operator sees just
+    the message.
+    """
+
+    def __init__(self, message: str) -> None:
+        self.message = message
+        super().__init__(message)
 
 
 class AdminAuth(AuthenticationBackend):
@@ -94,6 +111,52 @@ class UserAdmin(ModelView, model=User):
     name = "Foydalanuvchi"
     name_plural = "Foydalanuvchilar"
     icon = "fa-solid fa-users"
+
+    async def delete_model(self, request: Request, pk: Any) -> None:
+        """Delete a user through the same cascade-safe path as in-app deletion.
+
+        SQLAdmin's default deletes a row with ``session.delete(user)``. The
+        ``User`` relationships (listings, devices, seller_wallet) have NOT NULL
+        foreign keys and no ORM-side delete cascade, so SQLAlchemy first tries
+        to NULL those children out before removing the user — the database
+        rejects that, which surfaces as an "Internal Server Error" in the panel
+        (and it fires for both single and bulk deletes: the route calls this
+        method once per selected id).
+
+        We reuse ``UserService.delete_account`` instead. It removes every
+        dependent row explicitly, deepest child first, and never relies on the
+        live FK constraints matching the models — so an admin deleting a user
+        behaves exactly like that user deleting their own account.
+
+        Two accounts are protected from deletion here: the admin who is signed
+        in (deleting yourself mid-session) and any ``super_admin`` (a safety net
+        against wiping the top-level operator by accident, e.g. in a bulk
+        select). Both raise ``AdminActionBlocked`` so the panel shows a clear
+        message instead of silently doing nothing.
+        """
+        # Imported here, not at module load, to match the lazy-import pattern
+        # the rest of this cascade code uses and avoid any import cycle.
+        from app.modules.users.service import UserService
+
+        user_id = uuid.UUID(str(pk))
+
+        # The auth backend stores the signed-in admin's id as the session token.
+        current_admin_id = request.session.get("token")
+        if current_admin_id and str(current_admin_id) == str(user_id):
+            raise AdminActionBlocked(
+                "O'z akkauntingizni bu yerdan o'chira olmaysiz."
+            )
+
+        async with async_session() as session:
+            user = await session.get(User, user_id)
+            if user is None:
+                return
+            if user.role == "super_admin":
+                raise AdminActionBlocked(
+                    "Super admin akkauntini o'chirib bo'lmaydi."
+                )
+            await UserService(session).delete_account(user)
+            await session.commit()
 
 
 class ListingAdmin(ModelView, model=Listing):
