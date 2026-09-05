@@ -5,7 +5,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import User
-from app.modules.users.schemas import UserResponse, UserUpdateRequest, DeviceRegisterRequest, RateSellerRequest
+from app.modules.users.schemas import (
+    UserResponse,
+    UserUpdateRequest,
+    DeviceRegisterRequest,
+    RateSellerRequest,
+    UserReportRequest,
+)
 from app.modules.users.service import UserService
 from app.core.exceptions import NotFoundException, BadRequestException
 
@@ -344,5 +350,58 @@ async def rate_seller_endpoint(
         rating_val=request.rating,
         feedback=request.feedback,
     )
+
+
+@router.post(
+    "/{user_id}/report",
+    summary="Report a user",
+    description="Report abusive or objectionable user (Apple Guideline 1.2.0).",
+)
+async def report_user_endpoint(
+    user_id: uuid.UUID,
+    body: UserReportRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.modules.chat.models import Report
+
+    report = Report(
+        reporter_id=current_user.id,
+        reported_user_id=user_id,
+        reason=body.reason,
+        description=body.details,
+    )
+    db.add(report)
+    await db.commit()
+    return {"status": "success", "message": "Foydalanuvchi ustidan shikoyat qabul qilindi."}
+
+
+@router.post(
+    "/{user_id}/block",
+    summary="Block a user",
+    description="Block a user (Apple Guideline 1.2.0).",
+)
+async def block_user_endpoint(
+    user_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from sqlalchemy import select, or_, and_
+    from app.modules.chat.models import Conversation
+
+    # If there is a conversation between them, block it as well
+    stmt = select(Conversation).where(
+        or_(
+            and_(Conversation.buyer_id == current_user.id, Conversation.seller_id == user_id),
+            and_(Conversation.seller_id == current_user.id, Conversation.buyer_id == user_id),
+        )
+    )
+    res = await db.execute(stmt)
+    convs = res.scalars().all()
+    for conv in convs:
+        conv.is_blocked = True
+
+    await db.commit()
+    return {"status": "success", "message": "Foydalanuvchi bloklandi."}
 
 

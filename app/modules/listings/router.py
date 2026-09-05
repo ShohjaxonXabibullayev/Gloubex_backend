@@ -18,6 +18,7 @@ from app.modules.listings.schemas import (
     ListingImageResponse,
     ListingCommentCreateRequest,
     ListingCommentResponse,
+    ListingReportRequest,
 )
 
 router = APIRouter(prefix="/listings", tags=["Listings"])
@@ -475,4 +476,38 @@ async def add_listing_comment(
         user_id=current_user.id,
         content=request.content,
     )
+
+
+@router.post(
+    "/{listing_id}/report",
+    summary="Report a listing",
+    description="Report objectionable listing content for moderation (Apple Guideline 1.2.0).",
+)
+async def report_listing(
+    listing_id: UUID,
+    body: ListingReportRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from sqlalchemy import select
+    from app.core.exceptions import NotFoundException
+    from app.modules.chat.models import Report
+    from app.modules.listings.models import Listing
+
+    stmt = select(Listing).where(Listing.id == listing_id)
+    res = await db.execute(stmt)
+    listing = res.scalar_one_or_none()
+    if not listing:
+        raise NotFoundException("Listing not found.")
+
+    report = Report(
+        reporter_id=current_user.id,
+        listing_id=listing.id,
+        reported_user_id=listing.user_id,
+        reason=body.reason,
+        description=body.details,
+    )
+    db.add(report)
+    await db.commit()
+    return {"status": "success", "message": "Shikoyat qabul qilindi."}
 

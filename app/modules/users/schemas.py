@@ -11,5 +11,9 @@ class RateSellerRequest(BaseModel):
     rating: float = Field(..., ge=1.0, le=5.0)
     feedback: Optional[str] = None
 
-__all__ = ["UserResponse", "UserUpdateRequest", "DeviceRegisterRequest", "RateSellerRequest"]
+class UserReportRequest(BaseModel):
+    reason: str
+    details: Optional[str] = None
+
+__all__ = ["UserResponse", "UserUpdateRequest", "DeviceRegisterRequest", "RateSellerRequest", "UserReportRequest"]
 

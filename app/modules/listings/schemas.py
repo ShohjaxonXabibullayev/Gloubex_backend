@@ -142,6 +142,11 @@ class ListingCommentCreateRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=1000)
 
 
+class ListingReportRequest(BaseModel):
+    reason: str
+    details: Optional[str] = None
+
+
 class ListingCommentResponse(BaseModel):
     """Listing comment response."""
     id: uuid.UUID
