@@ -40,6 +40,8 @@ sentry-sdk[fastapi]==2.22.0
 pytest==8.4.0
 pytest-asyncio==1.0.0
 httpx==0.28.1
+aiosqlite==0.22.1
+
 
 # Utils
 phonenumbers==9.0.2

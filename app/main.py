@@ -149,20 +149,96 @@ async def lifespan(app: FastAPI):
         meili_sync_task.cancel()
 
 
+# OpenAPI Documentation Tags Metadata
+tags_metadata = [
+    {
+        "name": "Authentication",
+        "description": "User registration (Phone/Email), JWT authentication, OAuth2 (Apple & Google), token refresh, and password management.",
+    },
+    {
+        "name": "Users",
+        "description": "User profile management, avatar uploads, seller ratings, public user profiles, and account lifecycle.",
+    },
+    {
+        "name": "Listings",
+        "description": "Product catalogue management — create, edit, filter by categories/price/city, favorites, and multi-image uploads.",
+    },
+    {
+        "name": "Search",
+        "description": "Ultra-fast typo-tolerant full-text search powered by Meilisearch with faceted filtering and ranking.",
+    },
+    {
+        "name": "Categories",
+        "description": "Hierarchical marketplace categories tree and taxonomy lookup.",
+    },
+    {
+        "name": "Chat",
+        "description": "Direct peer-to-peer real-time messaging, conversation threads, and message history.",
+    },
+    {
+        "name": "Wallet & Payments",
+        "description": "Orders, escrow balance, transaction histories, and seller payout/withdrawal requests.",
+    },
+    {
+        "name": "Notifications",
+        "description": "Push notification management and alerts powered by Firebase Cloud Messaging (FCM).",
+    },
+    {
+        "name": "Banners",
+        "description": "Promotional banners and campaigns featured on mobile home feeds.",
+    },
+    {
+        "name": "Media",
+        "description": "S3/MinIO cloud object storage proxy and local media streaming with CDN caching headers.",
+    },
+    {
+        "name": "System",
+        "description": "Health checks, API runtime metadata, and infrastructure monitoring probes.",
+    },
+    {
+        "name": "Legal",
+        "description": "Official Privacy Policy, Terms of Service, and compliance documentation.",
+    },
+    {
+        "name": "Admin",
+        "description": "Administrative metrics, moderation controls, and system operations.",
+    },
+]
+
 # Create FastAPI app
 app = FastAPI(
     title=settings.APP_NAME,
     description=(
-        "Gloubex.com — Global AI Super App. "
-        "Marketplace API for buying and selling products."
+        "## Gloubex.com — Global AI Super App & Marketplace Backend API\n\n"
+        "High-performance, asynchronous REST & WebSocket API powering the Gloubex ecosystem.\n\n"
+        "### Key Architecture Features:\n"
+        "- **Framework**: FastAPI (Async Python 3.11+)\n"
+        "- **Database**: PostgreSQL 16 with Async SQLAlchemy 2.0 & Alembic\n"
+        "- **Search**: Meilisearch full-text search engine with typo-tolerance\n"
+        "- **Cache & Pub/Sub**: Redis 7\n"
+        "- **Storage**: S3-compatible cloud object storage (MinIO)\n"
+        "- **Realtime**: WebSockets for instant chat\n"
+        "- **Observability**: Sentry error tracking & structured request logging\n"
     ),
     version=settings.APP_VERSION,
     docs_url="/docs" if settings.DEBUG else None,
     redoc_url="/redoc" if settings.DEBUG else None,
-    # Turning off the doc UIs is not enough: the schema they read from stays
-    # served at /openapi.json, which is the part that actually lists every
-    # route, parameter and model. Close it with them.
     openapi_url="/openapi.json" if settings.DEBUG else None,
+    openapi_tags=tags_metadata,
+    contact={
+        "name": "Gloubex Engineering",
+        "url": "https://gloubex.uz",
+        "email": "support@gloubex.uz",
+    },
+    license_info={
+        "name": "Proprietary / All Rights Reserved",
+    },
+    swagger_ui_parameters={
+        "defaultModelsExpandDepth": -1,
+        "docExpansion": "list",
+        "filter": True,
+        "syntaxHighlight.theme": "monokai",
+    },
     lifespan=lifespan,
 )
 

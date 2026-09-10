@@ -1,0 +1,580 @@
+{
+	"info": {
+		"_postman_id": "9b1a2c3d-e4f5-4678-90ab-cdef12345678",
+		"name": "Gloubex API - Production & Development Collection",
+		"description": "Comprehensive Postman collection for Gloubex.com — Global AI Super App & Marketplace Backend API.\nIncludes automated JWT token handling, pre-configured headers, and standard payload schemas for all micro-modules.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"auth": {
+		"type": "bearer",
+		"bearer": [
+			{
+				"key": "token",
+				"value": "{{access_token}}",
+				"type": "string"
+			}
+		]
+	},
+	"item": [
+		{
+			"name": "00. System & Health",
+			"item": [
+				{
+					"name": "Health Check",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/health",
+							"host": ["{{base_url}}"],
+							"path": ["health"]
+						},
+						"description": "Probe service availability, database status, and API health."
+					}
+				},
+				{
+					"name": "Root API Info",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/",
+							"host": ["{{base_url}}"],
+							"path": [""]
+						},
+						"description": "Get API version and metadata."
+					}
+				},
+				{
+					"name": "Privacy Policy HTML",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/privacy-policy",
+							"host": ["{{base_url}}"],
+							"path": ["privacy-policy"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "01. Authentication",
+			"item": [
+				{
+					"name": "Register User (Phone/Password)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200 || pm.response.code === 201) {",
+									"    var data = pm.response.json();",
+									"    if (data.access_token) {",
+									"        pm.environment.set('access_token', data.access_token);",
+									"        pm.environment.set('refresh_token', data.refresh_token);",
+									"        console.log('Access token saved to environment.');",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"full_name\": \"Shohjaxon Xabibullayev\",\n  \"phone\": \"+998901234567\",\n  \"email\": \"shohjaxon@gloubex.uz\",\n  \"password\": \"SecurePass123!\",\n  \"confirm_password\": \"SecurePass123!\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/register",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "register"]
+						}
+					}
+				},
+				{
+					"name": "Login User",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    var data = pm.response.json();",
+									"    if (data.access_token) {",
+									"        pm.environment.set('access_token', data.access_token);",
+									"        pm.environment.set('refresh_token', data.refresh_token);",
+									"        console.log('JWT Token successfully stored.');",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"identifier\": \"+998901234567\",\n  \"password\": \"SecurePass123!\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/login",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "login"]
+						}
+					}
+				},
+				{
+					"name": "Refresh Access Token",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    var data = pm.response.json();",
+									"    if (data.access_token) {",
+									"        pm.environment.set('access_token', data.access_token);",
+									"        if (data.refresh_token) {",
+									"            pm.environment.set('refresh_token', data.refresh_token);",
+									"        }",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/refresh",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "refresh"]
+						}
+					}
+				},
+				{
+					"name": "Google Sign-In",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"id_token\": \"google_oauth_id_token_here\",\n  \"phone\": \"+998901234567\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/google",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "google"]
+						}
+					}
+				},
+				{
+					"name": "Apple Sign-In",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"identity_token\": \"apple_identity_token_here\",\n  \"first_name\": \"Shohjaxon\",\n  \"last_name\": \"Xabibullayev\",\n  \"phone\": \"+998901234567\",\n  \"raw_nonce\": \"random_nonce_string\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/apple",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "apple"]
+						}
+					}
+				},
+				{
+					"name": "Forgot Password",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"identifier\": \"+998901234567\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/forgot-password",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "forgot-password"]
+						}
+					}
+				},
+				{
+					"name": "Logout",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/auth/logout",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "auth", "logout"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "02. Users & Profile",
+			"item": [
+				{
+					"name": "Get Current User Profile",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/users/me",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "users", "me"]
+						}
+					}
+				},
+				{
+					"name": "Get Current User Stats",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/users/me/stats",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "users", "me", "stats"]
+						}
+					}
+				},
+				{
+					"name": "Update User Profile",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"full_name\": \"Shohjaxon Xabibullayev\",\n  \"bio\": \"Lead Fullstack Developer & Architect\",\n  \"city\": \"Tashkent\",\n  \"region\": \"Tashkent City\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/users/me",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "users", "me"]
+						}
+					}
+				},
+				{
+					"name": "Upload User Avatar",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "file",
+									"type": "file",
+									"src": ""
+								}
+							]
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/users/me/avatar",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "users", "me", "avatar"]
+						}
+					}
+				},
+				{
+					"name": "Get Public Vendor Profile",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/users/{{user_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "users", "{{user_id}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "03. Categories",
+			"item": [
+				{
+					"name": "List Hierarchical Categories",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/categories/",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "categories", ""]
+						}
+					}
+				},
+				{
+					"name": "Get Category by ID",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/categories/1",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "categories", "1"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "04. Listings & Marketplace",
+			"item": [
+				{
+					"name": "List Active Listings (Filtered & Paginated)",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/listings?page=1&page_size=20&sort_by=newest",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "listings"],
+							"query": [
+								{ "key": "page", "value": "1" },
+								{ "key": "page_size", "value": "20" },
+								{ "key": "sort_by", "value": "newest" },
+								{ "key": "category_id", "value": "1", "disabled": true },
+								{ "key": "min_price", "value": "100000", "disabled": true },
+								{ "key": "max_price", "value": "5000000", "disabled": true }
+							]
+						}
+					}
+				},
+				{
+					"name": "Create New Listing",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{ "key": "title", "value": "iPhone 15 Pro Max 256GB Natural Titanium", "type": "text" },
+								{ "key": "description", "value": "Yangi, ochilmagan qutida. Kafolat 1 yil bor.", "type": "text" },
+								{ "key": "price", "value": "14500000", "type": "text" },
+								{ "key": "category_id", "value": "1", "type": "text" },
+								{ "key": "city", "value": "Toshkent", "type": "text" },
+								{ "key": "region", "value": "Toshkent shahri", "type": "text" },
+								{ "key": "condition", "value": "new", "type": "text" },
+								{ "key": "currency", "value": "UZS", "type": "text" },
+								{ "key": "images", "type": "file", "src": [] }
+							]
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/listings",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "listings"]
+						}
+					}
+				},
+				{
+					"name": "Get Listing Detail",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/listings/{{listing_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "listings", "{{listing_id}}"]
+						}
+					}
+				},
+				{
+					"name": "Toggle Favorite Listing",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/listings/{{listing_id}}/favorite",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "listings", "{{listing_id}}", "favorite"]
+						}
+					}
+				},
+				{
+					"name": "Get My Listings",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/listings/my/listings",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "listings", "my", "listings"]
+						}
+					}
+				},
+				{
+					"name": "Get My Favorites",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/listings/my/favorites",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "listings", "my", "favorites"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "05. Search (Meilisearch)",
+			"item": [
+				{
+					"name": "Full-text Search Listings",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/search?q=iphone&page=1&limit=20",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "search"],
+							"query": [
+								{ "key": "q", "value": "iphone" },
+								{ "key": "page", "value": "1" },
+								{ "key": "limit", "value": "20" },
+								{ "key": "category_id", "value": "1", "disabled": true },
+								{ "key": "city", "value": "Toshkent", "disabled": true },
+								{ "key": "sort_by", "value": "price_asc", "disabled": true }
+							]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "06. Chat & Messaging",
+			"item": [
+				{
+					"name": "List User Conversations",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/conversations/",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "conversations", ""]
+						}
+					}
+				},
+				{
+					"name": "Get Conversation Messages",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/conversations/{{conversation_id}}/messages",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "conversations", "{{conversation_id}}", "messages"]
+						}
+					}
+				},
+				{
+					"name": "Send Message",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"content\": \"Assalomu alaykum! Mahsulot hali ham sotuvdami?\",\n  \"type\": \"text\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/conversations/{{conversation_id}}/messages",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "conversations", "{{conversation_id}}", "messages"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "07. Banners & Notifications",
+			"item": [
+				{
+					"name": "Get Active Home Banners",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/banners/",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "banners", ""]
+						}
+					}
+				},
+				{
+					"name": "Get User Notifications",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/notifications/",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "notifications", ""]
+						}
+					}
+				},
+				{
+					"name": "Mark All Notifications as Read",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/notifications/read-all",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "notifications", "read-all"]
+						}
+					}
+				}
+			]
+		}
+	]
+}
